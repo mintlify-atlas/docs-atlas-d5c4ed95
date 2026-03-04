@@ -1,0 +1,220 @@
+---
+title: Auth Components
+description: Pre-built authentication components for login and registration screens
+icon: lock
+---
+
+The `bknd/elements` package provides ready-to-use authentication components that integrate seamlessly with your Bknd backend.
+
+## Auth.Screen
+
+A complete authentication screen with logo, intro text, and form. Handles both login and registration flows.
+
+<ParamField path="method" type="'POST' | 'GET'" default="'POST'">
+  The HTTP method to use for form submission
+</ParamField>
+
+<ParamField path="action" type="'login' | 'register'" default="'login'">
+  Whether to show login or registration form
+</ParamField>
+
+<ParamField path="logo" type="ReactNode">
+  Custom logo component to display at the top
+</ParamField>
+
+<ParamField path="intro" type="ReactNode">
+  Custom intro text or component. Defaults to "Sign in/up to your admin panel"
+</ParamField>
+
+<ParamField path="formOnly" type="boolean" default="false">
+  If true, only renders the form without the screen wrapper
+</ParamField>
+
+### Example
+
+```tsx
+import { Auth } from 'bknd/elements';
+
+export function LoginPage() {
+  return (
+    <Auth.Screen 
+      action="login"
+      logo={<img src="/logo.png" alt="Logo" />}
+    />
+  );
+}
+```
+
+### Registration Example
+
+```tsx
+import { Auth } from 'bknd/elements';
+
+export function RegisterPage() {
+  return (
+    <Auth.Screen 
+      action="register"
+      intro={
+        <div>
+          <h1>Create your account</h1>
+          <p>Get started with our platform</p>
+        </div>
+      }
+    />
+  );
+}
+```
+
+## Auth.Form
+
+The authentication form component with email, password fields, and optional OAuth providers.
+
+<ParamField path="action" type="'login' | 'register'" required>
+  Whether this is a login or registration form
+</ParamField>
+
+<ParamField path="method" type="'POST' | 'GET'" default="'POST'">
+  The HTTP method to use for form submission
+</ParamField>
+
+<ParamField path="auth" type="object">
+  Authentication configuration
+  
+  <ParamField path="basepath" type="string">
+    The base path for auth endpoints (default: "/api/auth")
+  </ParamField>
+  
+  <ParamField path="strategies" type="object">
+    Authentication strategies configuration (password, OAuth providers)
+  </ParamField>
+</ParamField>
+
+<ParamField path="buttonLabel" type="string">
+  Custom label for the submit button. Defaults to "Sign in" or "Sign up" based on action
+</ParamField>
+
+<ParamField path="className" type="string">
+  Additional CSS classes for the form
+</ParamField>
+
+<ParamField path="formData" type="any">
+  Initial form data values
+</ParamField>
+
+<ParamField path="onSubmit" type="(event: FormEvent) => void">
+  Custom submit handler
+</ParamField>
+
+### Example
+
+```tsx
+import { Auth } from 'bknd/elements';
+
+export function CustomLoginForm() {
+  return (
+    <Auth.Form 
+      action="login"
+      buttonLabel="Let's go!"
+      onSubmit={(e) => {
+        console.log('Form submitted');
+      }}
+    />
+  );
+}
+```
+
+## Auth.SocialLink
+
+A button component for OAuth provider authentication (Google, GitHub, etc.).
+
+<ParamField path="provider" type="string" required>
+  The OAuth provider name (e.g., "google", "github")
+</ParamField>
+
+<ParamField path="action" type="'login' | 'register'" required>
+  Whether this is for login or registration
+</ParamField>
+
+<ParamField path="method" type="'GET' | 'POST'" default="'POST'">
+  The HTTP method for the OAuth request
+</ParamField>
+
+<ParamField path="basepath" type="string" default="'/api/auth'">
+  The base path for auth endpoints
+</ParamField>
+
+<ParamField path="label" type="string">
+  Custom label for the button. Defaults to "Continue with [Provider]"
+</ParamField>
+
+<ParamField path="icon" type="IconType">
+  Custom icon component to display
+</ParamField>
+
+<ParamField path="children" type="ReactNode">
+  Additional content to render inside the form
+</ParamField>
+
+### Example
+
+```tsx
+import { Auth } from 'bknd/elements';
+import { TbBrandGoogle } from 'react-icons/tb';
+
+export function SocialLogin() {
+  return (
+    <div>
+      <Auth.SocialLink 
+        provider="google" 
+        action="login"
+        icon={TbBrandGoogle}
+      />
+      <Auth.SocialLink 
+        provider="github" 
+        action="login"
+      />
+    </div>
+  );
+}
+```
+
+## useAuthStrategies
+
+A React hook that fetches available authentication strategies from the backend.
+
+<ParamField path="options.baseUrl" type="string">
+  Custom base URL for the API
+</ParamField>
+
+### Returns
+
+<ResponseField name="strategies" type="object">
+  Available authentication strategies (password, OAuth providers)
+</ResponseField>
+
+<ResponseField name="basepath" type="string">
+  The base path for authentication endpoints
+</ResponseField>
+
+<ResponseField name="loading" type="boolean">
+  Whether the strategies are still being fetched
+</ResponseField>
+
+### Example
+
+```tsx
+import { useAuthStrategies } from 'bknd/elements';
+
+export function CustomAuthScreen() {
+  const { strategies, basepath, loading } = useAuthStrategies();
+  
+  if (loading) return <div>Loading...</div>;
+  
+  return (
+    <div>
+      <h1>Available auth methods:</h1>
+      <pre>{JSON.stringify(strategies, null, 2)}</pre>
+    </div>
+  );
+}
+```

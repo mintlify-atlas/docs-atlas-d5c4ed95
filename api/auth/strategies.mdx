@@ -1,0 +1,470 @@
+---
+title: Authentication Strategies
+description: Built-in and custom authentication strategies for Bknd
+---
+
+Authentication strategies define how users authenticate with your application. Bknd provides several built-in strategies and allows you to create custom ones.
+
+## AuthStrategy (Base Class)
+
+All authentication strategies extend the `AuthStrategy` abstract class.
+
+```typescript
+abstract class AuthStrategy<Schema extends s.Schema = s.Schema> {
+  constructor(
+    protected config: s.Static<Schema>,
+    public type: string,
+    public name: string,
+    public mode: StrategyMode
+  )
+}
+```
+
+<ParamField path="config" type="s.Static<Schema>" required>
+  Strategy-specific configuration validated against schema
+</ParamField>
+
+<ParamField path="type" type="string" required>
+  Strategy type identifier (e.g., 'password', 'oauth', 'custom_oauth')
+</ParamField>
+
+<ParamField path="name" type="string" required>
+  Unique strategy name
+</ParamField>
+
+<ParamField path="mode" type="'form' | 'external'" required>
+  Strategy mode: 'form' for direct form submission, 'external' for OAuth-like flows
+</ParamField>
+
+### Methods
+
+#### getType
+
+```typescript
+getType(): string
+```
+
+Returns the strategy type identifier.
+
+#### getName
+
+```typescript
+getName(): string
+```
+
+Returns the unique strategy name.
+
+#### getMode
+
+```typescript
+getMode(): StrategyMode
+```
+
+Returns the strategy mode ('form' or 'external').
+
+#### getActions
+
+```typescript
+getActions(): StrategyActions
+```
+
+Returns registered actions (e.g., 'create', 'change') with their schemas and preprocessors.
+
+## PasswordStrategy
+
+Authenticate users with email and password credentials.
+
+### Constructor
+
+```typescript
+new PasswordStrategy(config?: Partial<PasswordStrategyOptions>)
+```
+
+<ParamField path="config" type="PasswordStrategyOptions">
+  <ParamField path="config.hashing" type="'plain' | 'sha256' | 'bcrypt'" default="sha256">
+    Password hashing algorithm
+  </ParamField>
+  
+  <ParamField path="config.rounds" type="number">
+    Bcrypt rounds (1-10, only used when hashing is 'bcrypt')
+  </ParamField>
+  
+  <ParamField path="config.minLength" type="number" default={8}>
+    Minimum password length
+  </ParamField>
+</ParamField>
+
+### Methods
+
+#### hash
+
+```typescript
+async hash(password: string): Promise<string>
+```
+
+Hash a password using the configured algorithm.
+
+<ParamField path="password" type="string" required>
+  Plain text password to hash
+</ParamField>
+
+<ResponseField name="hash" type="string">
+  Hashed password string
+</ResponseField>
+
+#### compare
+
+```typescript
+async compare(actual: string, compare: string): Promise<boolean>
+```
+
+Compare a hashed password with a plain text password.
+
+<ParamField path="actual" type="string" required>
+  Hashed password from database
+</ParamField>
+
+<ParamField path="compare" type="string" required>
+  Plain text password to compare
+</ParamField>
+
+<ResponseField name="match" type="boolean">
+  True if passwords match, false otherwise
+</ResponseField>
+
+#### verify
+
+```typescript
+verify(password: string): (user: User) => Promise<void>
+```
+
+Create a verification function for use with `Authenticator.resolveLogin`.
+
+<ParamField path="password" type="string" required>
+  Plain text password to verify against user
+</ParamField>
+
+<ResponseField name="verifier" type="(user: User) => Promise<void>">
+  Async function that throws `InvalidCredentialsException` if password doesn't match
+</ResponseField>
+
+### Example
+
+```typescript
+import { PasswordStrategy } from 'bknd';
+
+const passwordStrategy = new PasswordStrategy({
+  hashing: 'bcrypt',
+  rounds: 10,
+  minLength: 12,
+});
+
+// Hash a password
+const hashedPassword = await passwordStrategy.hash('mySecurePassword123');
+
+// Compare passwords
+const isValid = await passwordStrategy.compare(
+  hashedPassword,
+  'mySecurePassword123'
+); // true
+
+// Use with authenticator
+const authenticator = new Authenticator(
+  { password: passwordStrategy },
+  userPool,
+  config
+);
+```
+
+## OAuthStrategy
+
+Authenticate users with OAuth 2.0 or OpenID Connect providers.
+
+### Constructor
+
+```typescript
+new OAuthStrategy(config: ProvidedOAuthConfig)
+```
+
+<ParamField path="config" type="ProvidedOAuthConfig" required>
+  <ParamField path="config.name" type="string" required>
+    OAuth provider name (e.g., 'google', 'github')
+    
+    Supported providers:
+    - `google` - Google OAuth
+    - `github` - GitHub OAuth
+  </ParamField>
+  
+  <ParamField path="config.type" type="'oauth2' | 'oidc'" default="oauth2">
+    OAuth flow type
+  </ParamField>
+  
+  <ParamField path="config.client" type="object" required>
+    OAuth client credentials
+    
+    <ParamField path="config.client.client_id" type="string" required>
+      OAuth client ID from provider
+    </ParamField>
+    
+    <ParamField path="config.client.client_secret" type="string" required>
+      OAuth client secret from provider
+    </ParamField>
+  </ParamField>
+</ParamField>
+
+### Methods
+
+#### request
+
+```typescript
+async request(options: {
+  redirect_uri: string;
+  state: string;
+  scopes?: string[];
+}): Promise<{
+  url: string;
+  endpoint: string;
+  params: Record<string, string>;
+}>
+```
+
+Generate OAuth authorization URL.
+
+<ParamField path="options.redirect_uri" type="string" required>
+  Callback URL after OAuth authorization
+</ParamField>
+
+<ParamField path="options.state" type="string" required>
+  CSRF protection state parameter
+</ParamField>
+
+<ParamField path="options.scopes" type="string[]">
+  OAuth scopes to request (defaults to provider's supported scopes)
+</ParamField>
+
+<ResponseField name="result" type="object">
+  <ResponseField name="url" type="string">
+    Full authorization URL to redirect user to
+  </ResponseField>
+  
+  <ResponseField name="endpoint" type="string">
+    Authorization endpoint
+  </ResponseField>
+  
+  <ResponseField name="params" type="Record<string, string>">
+    Query parameters used in the request
+  </ResponseField>
+</ResponseField>
+
+#### callback
+
+```typescript
+async callback(
+  callbackParams: URL | URLSearchParams,
+  options: {
+    redirect_uri: string;
+    state: string;
+    scopes?: string[];
+  }
+): Promise<UserProfile>
+```
+
+Handle OAuth callback and exchange code for user profile.
+
+<ParamField path="callbackParams" type="URL | URLSearchParams" required>
+  Callback URL parameters containing authorization code
+</ParamField>
+
+<ParamField path="options" type="object" required>
+  Same options used in `request` method
+</ParamField>
+
+<ResponseField name="profile" type="UserProfile">
+  User profile with `sub` (user ID) and `email` fields
+</ResponseField>
+
+### Example
+
+```typescript
+import { OAuthStrategy } from 'bknd';
+
+const googleStrategy = new OAuthStrategy({
+  name: 'google',
+  type: 'oidc',
+  client: {
+    client_id: process.env.GOOGLE_CLIENT_ID,
+    client_secret: process.env.GOOGLE_CLIENT_SECRET,
+  },
+});
+
+const authenticator = new Authenticator(
+  { google: googleStrategy },
+  userPool,
+  config
+);
+
+// Login flow (handled automatically by strategy controller)
+// POST /auth/google/login
+// -> Redirects to Google
+// -> Callback to /auth/google/callback
+// -> Creates session and redirects to app
+```
+
+## CustomOAuthStrategy
+
+Authenticate with custom OAuth 2.0 or OIDC providers not built into Bknd.
+
+### Constructor
+
+```typescript
+new CustomOAuthStrategy(config: OAuthConfigCustom)
+```
+
+<ParamField path="config" type="OAuthConfigCustom" required>
+  <ParamField path="config.name" type="string" required>
+    Unique identifier for this custom provider
+  </ParamField>
+  
+  <ParamField path="config.type" type="'oauth2' | 'oidc'" default="oidc">
+    OAuth flow type
+  </ParamField>
+  
+  <ParamField path="config.client" type="object" required>
+    <ParamField path="config.client.client_id" type="string" required>
+      OAuth client ID
+    </ParamField>
+    
+    <ParamField path="config.client.client_secret" type="string" required>
+      OAuth client secret
+    </ParamField>
+    
+    <ParamField path="config.client.token_endpoint_auth_method" type="'client_secret_basic'" required>
+      Token endpoint authentication method
+    </ParamField>
+  </ParamField>
+  
+  <ParamField path="config.as" type="object" required>
+    Authorization server configuration
+    
+    <ParamField path="config.as.issuer" type="string" required>
+      OAuth issuer URL
+    </ParamField>
+    
+    <ParamField path="config.as.authorization_endpoint" type="string">
+      Authorization endpoint URL (auto-discovered for OIDC)
+    </ParamField>
+    
+    <ParamField path="config.as.token_endpoint" type="string">
+      Token endpoint URL (auto-discovered for OIDC)
+    </ParamField>
+    
+    <ParamField path="config.as.userinfo_endpoint" type="string">
+      User info endpoint URL (auto-discovered for OIDC)
+    </ParamField>
+    
+    <ParamField path="config.as.scopes_supported" type="string[]">
+      Supported OAuth scopes
+    </ParamField>
+    
+    <ParamField path="config.as.scope_separator" type="string" default=" ">
+      Scope separator character
+    </ParamField>
+    
+    <ParamField path="config.as.code_challenge_methods_supported" type="'S256'">
+      Supported PKCE challenge methods
+    </ParamField>
+  </ParamField>
+</ParamField>
+
+### Example
+
+```typescript
+import { CustomOAuthStrategy } from 'bknd';
+
+const customProvider = new CustomOAuthStrategy({
+  name: 'custom-provider',
+  type: 'oidc',
+  client: {
+    client_id: 'my-client-id',
+    client_secret: 'my-client-secret',
+    token_endpoint_auth_method: 'client_secret_basic',
+  },
+  as: {
+    issuer: 'https://auth.example.com',
+    scopes_supported: ['openid', 'email', 'profile'],
+  },
+});
+
+const authenticator = new Authenticator(
+  { custom: customProvider },
+  userPool,
+  config
+);
+```
+
+## Creating Custom Strategies
+
+You can create custom authentication strategies by extending `AuthStrategy`:
+
+```typescript
+import { AuthStrategy } from 'bknd';
+import { s } from 'bknd/utils';
+
+const mySchema = s.object({
+  apiKey: s.string(),
+});
+
+class MyCustomStrategy extends AuthStrategy<typeof mySchema> {
+  constructor(config: s.Static<typeof mySchema>) {
+    super(config, 'my-custom', 'my-custom', 'form');
+  }
+
+  protected getSchema() {
+    return mySchema;
+  }
+
+  getController(auth: Authenticator): Hono {
+    const hono = new Hono();
+    
+    hono.post('/authenticate', async (c) => {
+      const { apiKey } = await c.req.json();
+      
+      // Your custom authentication logic
+      const profile = await verifyApiKey(apiKey);
+      
+      return auth.resolveLogin(
+        c,
+        this,
+        profile,
+        async () => {}, // verification
+        { forceJsonResponse: true }
+      );
+    });
+    
+    return hono;
+  }
+}
+```
+
+## Types
+
+### StrategyMode
+
+```typescript
+type StrategyMode = 'form' | 'external';
+```
+
+- `form` - Direct form submission (e.g., password login)
+- `external` - External redirect flow (e.g., OAuth)
+
+### UserProfile
+
+OAuth user profile format.
+
+```typescript
+type UserProfile = {
+  sub: string;        // User ID from provider
+  email: string;      // User email
+  [key: string]: any; // Additional provider-specific fields
+};
+```

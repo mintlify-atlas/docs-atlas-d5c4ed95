@@ -1,0 +1,184 @@
+---
+title: Media Overview
+description: Learn about Bknd's media management system for handling file uploads and storage
+---
+
+Bknd provides a comprehensive media management system that handles file uploads, storage, and retrieval through a flexible storage adapter architecture.
+
+## What is Media?
+
+The Media module in Bknd provides:
+
+- **File Upload Management** - Handle file uploads through RESTful API endpoints
+- **Storage Adapters** - Pluggable storage backends (S3, Cloudinary, etc.)
+- **Entity Integration** - Attach media files to your data entities
+- **Automatic Metadata** - Extract and store file metadata (size, MIME type, dimensions)
+- **Event System** - React to file upload, deletion, and access events
+
+## Key Features
+
+### Storage Adapters
+
+Bknd supports multiple storage backends through adapters:
+
+- **AWS S3** - Amazon S3 and S3-compatible storage (Cloudflare R2, MinIO, etc.)
+- **Cloudinary** - Cloud-based image and video management
+
+Each adapter implements the same interface, making it easy to switch between providers.
+
+### Media Entity
+
+Files are automatically tracked in a media entity with the following fields:
+
+- `path` - The file path/key in storage
+- `mime_type` - File MIME type (e.g., `image/jpeg`)
+- `size` - File size in bytes
+- `etag` - Entity tag for caching
+- `modified_at` - Last modification timestamp
+- `reference` - Reference to parent entity field (e.g., `posts.cover_image`)
+- `entity_id` - ID of the parent entity
+- `metadata` - Additional metadata (e.g., image dimensions)
+
+### Entity Integration
+
+Attach media files to your entities using the `MediaField`:
+
+```typescript
+import { entity, text, media } from "bknd";
+
+const posts = entity("posts", {
+  title: text().required(),
+  cover_image: media({
+    max_items: 1,
+    mime_types: ["image/jpeg", "image/png", "image/webp"]
+  }),
+  gallery: media({
+    max_items: 10,
+    mime_types: ["image/*"]
+  })
+});
+```
+
+## Configuration
+
+Enable media in your Bknd configuration:
+
+```typescript
+import { App } from "bknd";
+import { StorageS3Adapter } from "bknd/media";
+
+const app = new App({
+  media: {
+    enabled: true,
+    basepath: "/api/media",
+    entity_name: "media",
+    storage: {
+      body_max_size: 10485760 // 10MB in bytes
+    },
+    adapter: {
+      type: "s3",
+      config: {
+        access_key: process.env.S3_ACCESS_KEY,
+        secret_access_key: process.env.S3_SECRET_KEY,
+        url: process.env.S3_URL
+      }
+    }
+  }
+});
+```
+
+### Configuration Options
+
+<ParamField path="enabled" type="boolean" default="false">
+  Enable the media module
+</ParamField>
+
+<ParamField path="basepath" type="string" default="/api/media">
+  Base path for media API endpoints
+</ParamField>
+
+<ParamField path="entity_name" type="string" default="media">
+  Name of the entity used to store media metadata
+</ParamField>
+
+<ParamField path="storage.body_max_size" type="number">
+  Maximum file size in bytes. Leave blank for unlimited.
+</ParamField>
+
+<ParamField path="adapter" type="object">
+  Storage adapter configuration. See [Storage Adapters](/media/storage-adapters) for details.
+</ParamField>
+
+## API Endpoints
+
+When media is enabled, the following endpoints are available:
+
+### Upload File
+
+```http
+POST /api/media/upload/:filename?
+Content-Type: multipart/form-data
+```
+
+Uploads a file to storage. The filename is optional; if not provided, a random filename is generated.
+
+### Upload to Entity Field
+
+```http
+POST /api/media/entity/:entity/:id/:field
+Content-Type: multipart/form-data
+```
+
+Uploads a file and attaches it to a specific entity field.
+
+### Get File
+
+```http
+GET /api/media/file/:filename
+```
+
+Retrieves a file from storage with proper caching headers.
+
+### Delete File
+
+```http
+DELETE /api/media/file/:filename
+```
+
+Deletes a file from storage and removes its metadata.
+
+### List Files
+
+```http
+GET /api/media/files
+```
+
+Lists all files in storage.
+
+## Events
+
+The media system emits events that you can listen to:
+
+- `FileUploadedEvent` - Fired when a file is uploaded
+- `FileDeletedEvent` - Fired when a file is deleted
+- `FileAccessEvent` - Fired when a file is accessed
+
+```typescript
+app.media.storage.emgr.onEvent(
+  Storage.Events.FileUploadedEvent,
+  async (event) => {
+    console.log("File uploaded:", event.params.name);
+  }
+);
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Storage Adapters" icon="database" href="/media/storage-adapters">
+    Configure S3, Cloudinary, or other storage backends
+  </Card>
+  <Card title="File Uploads" icon="upload" href="/media/file-uploads">
+    Learn how to handle file uploads in your application
+  </Card>
+</CardGroup>

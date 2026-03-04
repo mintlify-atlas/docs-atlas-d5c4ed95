@@ -1,0 +1,402 @@
+---
+title: Media Components
+description: Drag-and-drop file upload components with preview and management
+icon: image
+---
+
+The `bknd/elements` package provides powerful media upload components with drag-and-drop, preview, and file management capabilities.
+
+## Media.Dropzone
+
+A container component that handles media fetching, uploads, and deletion with automatic backend integration.
+
+<ParamField path="initialItems" type="MediaFieldSchema[] | false" default="[]">
+  Initial media items to display. Set to `false` to prevent automatic fetching
+</ParamField>
+
+<ParamField path="infinite" type="boolean" default="false">
+  Enable infinite scrolling for large media collections
+</ParamField>
+
+<ParamField path="entity" type="object">
+  Entity configuration for field-specific media uploads
+  
+  <ParamField path="name" type="string" required>
+    Entity name (e.g., "posts")
+  </ParamField>
+  
+  <ParamField path="id" type="PrimaryFieldType" required>
+    Entity record ID
+  </ParamField>
+  
+  <ParamField path="field" type="string" required>
+    Field name for the media relationship
+  </ParamField>
+</ParamField>
+
+<ParamField path="media" type="object">
+  Media configuration
+  
+  <ParamField path="entity_name" type="string">
+    Name of the media entity (default: "media")
+  </ParamField>
+  
+  <ParamField path="storage" type="object">
+    Storage configuration
+  </ParamField>
+</ParamField>
+
+<ParamField path="query" type="RepoQueryIn">
+  Query to filter the media items (limit, offset, where, etc.)
+</ParamField>
+
+<ParamField path="randomFilename" type="boolean" default="false">
+  Generate random filenames for uploaded files
+</ParamField>
+
+<ParamField path="maxItems" type="number">
+  Maximum number of files that can be uploaded
+</ParamField>
+
+<ParamField path="allowedMimeTypes" type="string[]">
+  Allowed MIME types (e.g., `["image/*", "video/*"]`)
+</ParamField>
+
+<ParamField path="overwrite" type="boolean" default="false">
+  Overwrite existing files when maxItems is reached
+</ParamField>
+
+<ParamField path="autoUpload" type="boolean" default="true">
+  Automatically upload files when added
+</ParamField>
+
+<ParamField path="flow" type="'start' | 'end'" default="'start'">
+  Where to add new items in the list
+</ParamField>
+
+<ParamField path="placeholder" type="object">
+  Placeholder configuration
+  
+  <ParamField path="show" type="boolean">
+    Show/hide the upload placeholder
+  </ParamField>
+  
+  <ParamField path="text" type="string">
+    Custom placeholder text (default: "Upload files")
+  </ParamField>
+</ParamField>
+
+<ParamField path="onRejected" type="(files: FileWithPath[]) => void">
+  Callback when files are rejected (e.g., exceeds maxItems)
+</ParamField>
+
+<ParamField path="onDeleted" type="(file: { path: string }) => void">
+  Callback when a file is deleted
+</ParamField>
+
+<ParamField path="onUploaded" type="(file: FileStateWithData) => void">
+  Callback when a single file is uploaded
+</ParamField>
+
+<ParamField path="onUploadedAll" type="(files: FileStateWithData[]) => void">
+  Callback when all pending files are uploaded
+</ParamField>
+
+<ParamField path="onClick" type="(file: FileState) => void">
+  Callback when a file preview is clicked
+</ParamField>
+
+<ParamField path="children" type="ReactNode | (props: DropzoneRenderProps) => ReactNode">
+  Custom render function or components
+</ParamField>
+
+### Example: Basic Usage
+
+```tsx
+import { Media } from 'bknd/elements';
+
+export function MediaUpload() {
+  return (
+    <Media.Dropzone 
+      maxItems={5}
+      allowedMimeTypes={['image/*']}
+      onUploadedAll={(files) => {
+        console.log('Uploaded:', files);
+      }}
+    />
+  );
+}
+```
+
+### Example: Entity Field Upload
+
+```tsx
+import { Media } from 'bknd/elements';
+
+export function PostCoverImage({ postId }) {
+  return (
+    <Media.Dropzone 
+      entity={{
+        name: 'posts',
+        id: postId,
+        field: 'cover_image'
+      }}
+      maxItems={1}
+      allowedMimeTypes={['image/jpeg', 'image/png']}
+      overwrite
+    />
+  );
+}
+```
+
+### Example: Custom Render
+
+```tsx
+import { Media } from 'bknd/elements';
+
+export function CustomMediaGallery() {
+  return (
+    <Media.Dropzone maxItems={10}>
+      {({ store, actions, showPlaceholder }) => {
+        const { files } = Media.useDropzoneState();
+        
+        return (
+          <div>
+            <h2>{files.length} files</h2>
+            <button onClick={actions.openFileInput}>
+              Add Files
+            </button>
+            {/* Custom file rendering */}
+          </div>
+        );
+      }}
+    </Media.Dropzone>
+  );
+}
+```
+
+## Media.Preview
+
+A memoized preview component for rendering file previews (images, videos, or fallback icons).
+
+<ParamField path="file" type="ReducedFile" required>
+  File object without state and progress fields
+</ParamField>
+
+<ParamField path="fallback" type="(props: { file: ReducedFile }) => ReactNode">
+  Custom fallback component for non-previewable files
+</ParamField>
+
+<ParamField path="className" type="string">
+  Additional CSS classes
+</ParamField>
+
+<ParamField path="onClick" type="() => void">
+  Click handler
+</ParamField>
+
+### Example
+
+```tsx
+import { Media } from 'bknd/elements';
+
+export function FilePreview({ file }) {
+  return (
+    <Media.Preview 
+      file={file}
+      className="max-w-sm"
+      onClick={() => window.open(file.body, '_blank')}
+    />
+  );
+}
+```
+
+## Media.useDropzone
+
+Access the dropzone context within a custom render function.
+
+### Returns
+
+<ResponseField name="store" type="DropzoneStore">
+  Zustand store instance for file state management
+</ResponseField>
+
+<ResponseField name="wrapperRef" type="RefObject<HTMLDivElement>">
+  Reference to the dropzone wrapper element
+</ResponseField>
+
+<ResponseField name="inputProps" type="ComponentPropsWithRef<'input'>">
+  Props to spread on the file input element
+</ResponseField>
+
+<ResponseField name="actions" type="object">
+  Available actions
+  
+  <ResponseField name="uploadFile" type="(file: { path: string }) => Promise<void>">
+    Upload a specific file
+  </ResponseField>
+  
+  <ResponseField name="deleteFile" type="(file: { path: string }) => Promise<void>">
+    Delete a specific file
+  </ResponseField>
+  
+  <ResponseField name="openFileInput" type="() => void">
+    Open the file picker dialog
+  </ResponseField>
+  
+  <ResponseField name="addFiles" type="(files: File[]) => void">
+    Add files programmatically
+  </ResponseField>
+</ResponseField>
+
+<ResponseField name="showPlaceholder" type="boolean">
+  Whether to show the upload placeholder
+</ResponseField>
+
+<ResponseField name="dropzoneProps" type="object">
+  Dropzone configuration props
+</ResponseField>
+
+### Example
+
+```tsx
+import { Media } from 'bknd/elements';
+
+export function CustomDropzone() {
+  return (
+    <Media.Dropzone maxItems={3}>
+      {() => {
+        const { actions, showPlaceholder } = Media.useDropzone();
+        
+        return (
+          <div>
+            {showPlaceholder && (
+              <button onClick={actions.openFileInput}>
+                Upload
+              </button>
+            )}
+          </div>
+        );
+      }}
+    </Media.Dropzone>
+  );
+}
+```
+
+## Media.useDropzoneState
+
+Access the current dropzone state (must be used within a Dropzone component).
+
+### Returns
+
+<ResponseField name="files" type="FileState[]">
+  Array of all files in the dropzone
+</ResponseField>
+
+<ResponseField name="isOver" type="boolean">
+  Whether files are being dragged over the dropzone
+</ResponseField>
+
+<ResponseField name="isOverAccepted" type="boolean">
+  Whether the dragged files are valid and accepted
+</ResponseField>
+
+<ResponseField name="uploading" type="boolean">
+  Whether files are currently being uploaded
+</ResponseField>
+
+### Example
+
+```tsx
+import { Media } from 'bknd/elements';
+
+export function UploadStatus() {
+  return (
+    <Media.Dropzone>
+      {() => {
+        const { files, uploading } = Media.useDropzoneState();
+        
+        return (
+          <div>
+            {uploading && <p>Uploading...</p>}
+            <p>{files.length} files</p>
+          </div>
+        );
+      }}
+    </Media.Dropzone>
+  );
+}
+```
+
+## Media.useDropzoneFileState
+
+Subscribe to a specific file's state with a custom selector (for performance optimization).
+
+<ParamField path="pathOrFile" type="string | FileState" required>
+  File path or file object to track
+</ParamField>
+
+<ParamField path="selector" type="(file: FileState) => R" required>
+  Selector function to extract specific data from the file state
+</ParamField>
+
+### Returns
+
+The selected data from the file state, or `undefined` if file not found.
+
+### Example
+
+```tsx
+import { Media } from 'bknd/elements';
+
+function FileProgress({ filePath }: { filePath: string }) {
+  const progress = Media.useDropzoneFileState(
+    filePath,
+    (file) => file.progress
+  );
+  
+  return <div>Progress: {(progress * 100).toFixed(0)}%</div>;
+}
+
+export function FileList() {
+  return (
+    <Media.Dropzone>
+      {() => {
+        const { files } = Media.useDropzoneState();
+        
+        return (
+          <div>
+            {files.map((file) => (
+              <FileProgress key={file.path} filePath={file.path} />
+            ))}
+          </div>
+        );
+      }}
+    </Media.Dropzone>
+  );
+}
+```
+
+## Types
+
+### FileState
+
+```typescript
+type FileState = {
+  body: FileWithPath | string;  // File object or URL
+  path: string;                 // Unique file path
+  name: string;                 // Display name
+  size: number;                 // File size in bytes
+  type: string;                 // MIME type
+  state: 'pending' | 'uploading' | 'uploaded' | 'failed' | 'initial' | 'deleting';
+  progress: number;             // Upload progress (0-1)
+};
+```
+
+### FileStateWithData
+
+```typescript
+type FileStateWithData = FileState & { 
+  data: DB['media']  // Backend media record data
+};
+```

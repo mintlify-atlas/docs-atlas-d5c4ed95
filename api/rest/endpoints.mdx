@@ -1,0 +1,1077 @@
+---
+title: REST API Endpoints
+description: Complete reference for all Bknd REST API endpoints
+---
+
+This page documents all available REST API endpoints in Bknd, organized by module.
+
+## Data API Endpoints
+
+Base path: `/api/data`
+
+### Configuration
+
+#### Get Data Configuration
+
+```http
+GET /api/data/
+```
+
+Retrieve the complete data module configuration including all entities and relations.
+
+<ParamField path="Authorization" type="string" required>
+  Bearer token or valid session cookie
+</ParamField>
+
+<ResponseField name="entities" type="array">
+  List of all entity definitions
+</ResponseField>
+
+<ResponseField name="relations" type="array">
+  List of all relation definitions
+</ResponseField>
+
+<ResponseField name="indices" type="array">
+  List of all database indices
+</ResponseField>
+
+**Example Request:**
+
+```bash
+curl https://your-app.com/api/data/ \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Example Response:**
+
+```json
+{
+  "entities": [
+    {
+      "name": "posts",
+      "fields": [
+        { "name": "id", "type": "integer" },
+        { "name": "title", "type": "text" },
+        { "name": "content", "type": "text" }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "type": "manyToOne",
+      "source": "posts",
+      "target": "users",
+      "reference": "author"
+    }
+  ]
+}
+```
+
+---
+
+### Schema Endpoints
+
+#### Get Entity Schema
+
+```http
+GET /api/data/schemas/:entity/:context?
+```
+
+Retrieve JSON Schema for a specific entity. Context can be `create` or `update`.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField path="context" type="string">
+  Schema context: `create` or `update` (default: `create`)
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl https://your-app.com/api/data/schemas/posts/create
+```
+
+**Example Response:**
+
+```json
+{
+  "$schema": "https://your-app.com/api/data/schema.json",
+  "$id": "/api/data/schemas/posts",
+  "title": "Posts",
+  "type": "object",
+  "properties": {
+    "title": { "type": "string" },
+    "content": { "type": "string" },
+    "published": { "type": "boolean" }
+  },
+  "required": ["title"]
+}
+```
+
+#### Get TypeScript Definitions
+
+```http
+GET /api/data/types
+```
+
+Retrieve TypeScript type definitions for all entities.
+
+**Example Request:**
+
+```bash
+curl https://your-app.com/api/data/types
+```
+
+---
+
+### Entity CRUD Operations
+
+#### Read Many
+
+```http
+GET /api/data/entity/:entity
+```
+
+Retrieve multiple records from an entity.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField query="limit" type="number">
+  Maximum number of records to return (default: 10)
+</ParamField>
+
+<ParamField query="offset" type="number">
+  Number of records to skip (default: 0)
+</ParamField>
+
+<ParamField query="sort" type="string">
+  Field to sort by (default: "id")
+</ParamField>
+
+<ParamField query="select" type="string[]">
+  Fields to include in response
+</ParamField>
+
+<ParamField query="join" type="string[]">
+  Relations to include
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl "https://your-app.com/api/data/entity/posts?limit=10&sort=created_at" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Example Response:**
+
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "title": "First Post",
+      "content": "Hello, world!",
+      "published": true,
+      "created_at": "2024-03-04T10:30:00Z"
+    },
+    {
+      "id": 2,
+      "title": "Second Post",
+      "content": "Another post",
+      "published": false,
+      "created_at": "2024-03-04T11:00:00Z"
+    }
+  ],
+  "meta": {
+    "total": 2,
+    "limit": 10,
+    "offset": 0
+  }
+}
+```
+
+---
+
+#### Read One
+
+```http
+GET /api/data/entity/:entity/:id
+```
+
+Retrieve a single record by ID.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField path="id" type="string | number" required>
+  Record ID (integer or UUID)
+</ParamField>
+
+<ParamField query="select" type="string[]">
+  Fields to include in response
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl https://your-app.com/api/data/entity/posts/1 \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Example Response:**
+
+```json
+{
+  "data": {
+    "id": 1,
+    "title": "First Post",
+    "content": "Hello, world!",
+    "published": true,
+    "created_at": "2024-03-04T10:30:00Z",
+    "updated_at": "2024-03-04T10:30:00Z"
+  }
+}
+```
+
+---
+
+#### Query
+
+```http
+POST /api/data/entity/:entity/query
+```
+
+Query records with advanced filters, sorting, and relations.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField body="where" type="object">
+  Filter conditions using query operators
+</ParamField>
+
+<ParamField body="limit" type="number">
+  Maximum number of records
+</ParamField>
+
+<ParamField body="offset" type="number">
+  Number of records to skip
+</ParamField>
+
+<ParamField body="sort" type="object">
+  Sorting configuration: `{ by: "field", dir: "asc" | "desc" }`
+</ParamField>
+
+<ParamField body="select" type="string[]">
+  Fields to include
+</ParamField>
+
+<ParamField body="with" type="object">
+  Relations to load
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X POST https://your-app.com/api/data/entity/posts/query \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{
+    "where": {
+      "published": true,
+      "created_at": { "$gte": "2024-01-01" }
+    },
+    "limit": 10,
+    "sort": { "by": "created_at", "dir": "desc" },
+    "with": {
+      "author": {}
+    }
+  }'
+```
+
+---
+
+#### Insert One or Many
+
+```http
+POST /api/data/entity/:entity
+```
+
+Create one or more records.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField body="data" type="object | array" required>
+  Single object or array of objects to insert
+</ParamField>
+
+**Example Request (Single):**
+
+```bash
+curl -X POST https://your-app.com/api/data/entity/posts \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{
+    "title": "New Post",
+    "content": "This is a new post",
+    "published": false
+  }'
+```
+
+**Example Request (Multiple):**
+
+```bash
+curl -X POST https://your-app.com/api/data/entity/posts \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '[
+    { "title": "Post 1", "content": "Content 1" },
+    { "title": "Post 2", "content": "Content 2" }
+  ]'
+```
+
+**Example Response:**
+
+```json
+{
+  "data": {
+    "id": 3,
+    "title": "New Post",
+    "content": "This is a new post",
+    "published": false,
+    "created_at": "2024-03-04T12:00:00Z",
+    "updated_at": "2024-03-04T12:00:00Z"
+  }
+}
+```
+
+---
+
+#### Update One
+
+```http
+PATCH /api/data/entity/:entity/:id
+```
+
+Update a single record by ID.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField path="id" type="string | number" required>
+  Record ID
+</ParamField>
+
+<ParamField body="data" type="object" required>
+  Fields to update
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X PATCH https://your-app.com/api/data/entity/posts/1 \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{
+    "title": "Updated Title",
+    "published": true
+  }'
+```
+
+---
+
+#### Update Many
+
+```http
+PATCH /api/data/entity/:entity
+```
+
+Update multiple records matching a filter.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField body="update" type="object" required>
+  Fields to update
+</ParamField>
+
+<ParamField body="where" type="object" required>
+  Filter conditions
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X PATCH https://your-app.com/api/data/entity/posts \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{
+    "update": { "published": true },
+    "where": { "created_at": { "$gte": "2024-01-01" } }
+  }'
+```
+
+---
+
+#### Delete One
+
+```http
+DELETE /api/data/entity/:entity/:id
+```
+
+Delete a single record by ID.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField path="id" type="string | number" required>
+  Record ID
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X DELETE https://your-app.com/api/data/entity/posts/1 \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+---
+
+#### Delete Many
+
+```http
+DELETE /api/data/entity/:entity
+```
+
+Delete multiple records matching a filter.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField body="where" type="object" required>
+  Filter conditions
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X DELETE https://your-app.com/api/data/entity/posts \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{
+    "published": false,
+    "created_at": { "$lt": "2024-01-01" }
+  }'
+```
+
+---
+
+### Function Endpoints
+
+#### Count
+
+```http
+POST /api/data/entity/:entity/fn/count
+```
+
+Count records matching a filter.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField body="where" type="object">
+  Filter conditions
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X POST https://your-app.com/api/data/entity/posts/fn/count \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{ "published": true }'
+```
+
+**Example Response:**
+
+```json
+{
+  "entity": "posts",
+  "count": 15
+}
+```
+
+---
+
+#### Exists
+
+```http
+POST /api/data/entity/:entity/fn/exists
+```
+
+Check if any records match a filter.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField body="where" type="object">
+  Filter conditions
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X POST https://your-app.com/api/data/entity/posts/fn/exists \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{ "title": "Unique Title" }'
+```
+
+**Example Response:**
+
+```json
+{
+  "entity": "posts",
+  "exists": true
+}
+```
+
+---
+
+### Database Operations
+
+#### Sync Database Schema
+
+```http
+GET /api/data/sync?force=false&drop=false
+```
+
+Synchronize the database schema with entity definitions.
+
+<ParamField query="force" type="boolean">
+  Force synchronization even if no changes detected
+</ParamField>
+
+<ParamField query="drop" type="boolean">
+  Drop tables that are not in entity definitions (destructive)
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl "https://your-app.com/api/data/sync?force=true" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+---
+
+## Auth API Endpoints
+
+Base path: `/api/auth`
+
+### User Session
+
+#### Get Current User
+
+```http
+GET /api/auth/me
+```
+
+Retrieve the currently authenticated user.
+
+**Example Request:**
+
+```bash
+curl https://your-app.com/api/auth/me \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Example Response:**
+
+```json
+{
+  "user": {
+    "id": 1,
+    "email": "user@example.com",
+    "role": "user",
+    "created_at": "2024-01-01T00:00:00Z"
+  }
+}
+```
+
+---
+
+#### Logout
+
+```http
+GET /api/auth/logout
+```
+
+Log out the current user and invalidate the session.
+
+**Example Request:**
+
+```bash
+curl https://your-app.com/api/auth/logout \
+  -H "Accept: application/json" \
+  -b cookies.txt
+```
+
+---
+
+### Authentication Strategies
+
+#### List Strategies
+
+```http
+GET /api/auth/strategies
+```
+
+List all available authentication strategies.
+
+<ParamField query="include_disabled" type="boolean">
+  Include disabled strategies in the response
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl https://your-app.com/api/auth/strategies
+```
+
+**Example Response:**
+
+```json
+{
+  "strategies": {
+    "password": {
+      "type": "password",
+      "enabled": true
+    },
+    "oauth": {
+      "type": "oauth",
+      "enabled": false
+    }
+  },
+  "basepath": "/api/auth"
+}
+```
+
+---
+
+### Password Authentication
+
+#### Login with Password
+
+```http
+POST /api/auth/password/login
+```
+
+Authenticate a user with email and password.
+
+<ParamField body="email" type="string" required>
+  User's email address
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  User's password
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X POST https://your-app.com/api/auth/password/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "user@example.com",
+    "password": "secret123"
+  }'
+```
+
+**Example Response:**
+
+```json
+{
+  "success": true,
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "id": 1,
+    "email": "user@example.com",
+    "role": "user"
+  }
+}
+```
+
+---
+
+#### Register with Password
+
+```http
+POST /api/auth/password/register
+```
+
+Create a new user account with email and password.
+
+<ParamField body="email" type="string" required>
+  User's email address
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  User's password (minimum 8 characters)
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X POST https://your-app.com/api/auth/password/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "newuser@example.com",
+    "password": "securepass123"
+  }'
+```
+
+---
+
+### User Management Actions
+
+#### Create User
+
+```http
+POST /api/auth/:strategy/actions/create
+```
+
+Create a new user (requires appropriate permissions).
+
+<ParamField path="strategy" type="string" required>
+  Authentication strategy name (e.g., "password")
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X POST https://your-app.com/api/auth/password/actions/create \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -d '{
+    "email": "admin@example.com",
+    "password": "securepass",
+    "role": "admin"
+  }'
+```
+
+---
+
+#### Get Create Schema
+
+```http
+GET /api/auth/:strategy/actions/create/schema.json
+```
+
+Retrieve the JSON Schema for creating users with a specific strategy.
+
+**Example Request:**
+
+```bash
+curl https://your-app.com/api/auth/password/actions/create/schema.json
+```
+
+---
+
+## Media API Endpoints
+
+Base path: `/api/media`
+
+### File Management
+
+#### List Files
+
+```http
+GET /api/media/files
+```
+
+Retrieve a list of all uploaded files.
+
+**Example Request:**
+
+```bash
+curl https://your-app.com/api/media/files \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Example Response:**
+
+```json
+[
+  {
+    "path": "uploads/image-123.jpg",
+    "size": 245678,
+    "modified": "2024-03-04T10:30:00Z"
+  },
+  {
+    "path": "uploads/document-456.pdf",
+    "size": 1024567,
+    "modified": "2024-03-04T11:00:00Z"
+  }
+]
+```
+
+---
+
+#### Get File
+
+```http
+GET /api/media/file/:filename
+```
+
+Download a file by its filename.
+
+<ParamField path="filename" type="string" required>
+  Name of the file to retrieve
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl https://your-app.com/api/media/file/image-123.jpg \
+  -H "Authorization: Bearer $TOKEN" \
+  -o downloaded-image.jpg
+```
+
+---
+
+#### Upload File
+
+```http
+POST /api/media/upload/:filename?
+```
+
+Upload a file to storage.
+
+<ParamField path="filename" type="string">
+  Optional filename. If not provided, uses the original filename.
+</ParamField>
+
+<ParamField body="file" type="binary" required>
+  File data (multipart/form-data or application/octet-stream)
+</ParamField>
+
+**Example Request (multipart/form-data):**
+
+```bash
+curl -X POST https://your-app.com/api/media/upload \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@/path/to/image.jpg"
+```
+
+**Example Request (octet-stream):**
+
+```bash
+curl -X POST https://your-app.com/api/media/upload/custom-name.jpg \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: image/jpeg" \
+  --data-binary @/path/to/image.jpg
+```
+
+**Example Response:**
+
+```json
+{
+  "path": "uploads/image-123.jpg",
+  "size": 245678,
+  "mime_type": "image/jpeg",
+  "etag": "abc123def456",
+  "modified_at": "2024-03-04T12:00:00Z"
+}
+```
+
+---
+
+#### Delete File
+
+```http
+DELETE /api/media/file/:filename
+```
+
+Delete a file from storage.
+
+<ParamField path="filename" type="string" required>
+  Name of the file to delete
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X DELETE https://your-app.com/api/media/file/image-123.jpg \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Example Response:**
+
+```json
+{
+  "message": "File deleted"
+}
+```
+
+---
+
+### Entity File Attachment
+
+#### Upload File to Entity
+
+```http
+POST /api/media/entity/:entity/:id/:field
+```
+
+Upload a file and attach it to an entity's media field.
+
+<ParamField path="entity" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField path="id" type="string | number" required>
+  ID of the entity record
+</ParamField>
+
+<ParamField path="field" type="string" required>
+  Name of the media field
+</ParamField>
+
+<ParamField query="overwrite" type="boolean">
+  Overwrite existing file if max_items is reached
+</ParamField>
+
+<ParamField body="file" type="binary" required>
+  File data
+</ParamField>
+
+**Example Request:**
+
+```bash
+curl -X POST https://your-app.com/api/media/entity/posts/1/cover_image \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@/path/to/cover.jpg"
+```
+
+**Example Response:**
+
+```json
+{
+  "ok": true,
+  "result": {
+    "id": 5,
+    "path": "uploads/cover-abc123.jpg",
+    "mime_type": "image/jpeg",
+    "size": 245678,
+    "reference": "posts.cover_image",
+    "entity_id": 1,
+    "scope": "cover_image"
+  },
+  "path": "uploads/cover-abc123.jpg",
+  "size": 245678,
+  "mime_type": "image/jpeg"
+}
+```
+
+---
+
+## Error Responses
+
+All endpoints may return the following error responses:
+
+### 400 Bad Request
+
+```json
+{
+  "error": "Invalid request",
+  "status": 400
+}
+```
+
+### 401 Unauthorized
+
+```json
+{
+  "error": "Unauthorized",
+  "status": 401
+}
+```
+
+### 403 Forbidden
+
+```json
+{
+  "error": "Forbidden",
+  "status": 403
+}
+```
+
+### 404 Not Found
+
+```json
+{
+  "error": "Not found",
+  "status": 404
+}
+```
+
+### 422 Unprocessable Entity
+
+```json
+{
+  "success": false,
+  "errors": [
+    {
+      "path": ["email"],
+      "message": "Invalid email format"
+    }
+  ]
+}
+```
+
+### 500 Internal Server Error
+
+```json
+{
+  "error": "Internal server error",
+  "status": 500
+}
+```
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="REST API Overview" icon="book" href="/api/rest/overview">
+    Learn about authentication, filtering, and pagination
+  </Card>
+  
+  <Card title="Data Queries" icon="magnifying-glass" href="/data/queries">
+    Master the query syntax and operators
+  </Card>
+  
+  <Card title="Authentication" icon="lock" href="/auth/overview">
+    Configure auth strategies and permissions
+  </Card>
+  
+  <Card title="Media Uploads" icon="cloud-arrow-up" href="/media/file-uploads">
+    Handle file uploads in your application
+  </Card>
+</CardGroup>

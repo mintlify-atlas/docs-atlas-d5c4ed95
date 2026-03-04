@@ -1,0 +1,251 @@
+---
+title: SvelteKit Integration
+description: Integrate Bknd with SvelteKit applications using hooks and server routes
+---
+
+Bknd provides native integration with SvelteKit through server hooks and server routes.
+
+## Installation
+
+Install the required dependencies:
+
+```bash
+npm install bknd @libsql/client
+```
+
+## Configuration
+
+Create a `bknd.config.ts` file in your project root:
+
+```typescript bknd.config.ts
+import type { SvelteKitBkndConfig } from "bknd/adapter/sveltekit";
+import { em, entity, text, libsql } from "bknd";
+import { createClient } from "@libsql/client";
+
+const schema = em({
+  todos: entity("todos", {
+    title: text().required(),
+    done: text(),
+  }),
+});
+
+export default {
+  connection: libsql(
+    createClient({
+      url: "file:data.db",
+    })
+  ),
+  config: {
+    data: schema.toJSON(),
+    auth: {
+      enabled: true,
+      allow_register: true,
+      jwt: {
+        issuer: "bknd-sveltekit-example",
+        secret: "dev-secret-change-in-production-1234567890abcdef",
+      },
+      roles: {
+        admin: {
+          implicit_allow: true,
+        },
+        default: {
+          permissions: ["data.entity.read", "data.entity.create"],
+          is_default: true,
+        },
+      },
+    },
+  },
+  adminOptions: {
+    adminBasepath: "/admin"
+  },
+  options: {
+    seed: async (ctx) => {
+      await ctx.app.module.auth.createUser({
+        email: "admin@example.com",
+        password: "password",
+        role: "admin",
+      });
+
+      await ctx.em.mutator("todos").insertMany([
+        { title: "Learn bknd", done: "true" },
+        { title: "Build with SvelteKit", done: "false" },
+      ]);
+    },
+  },
+} as const satisfies SvelteKitBkndConfig;
+```
+
+<Warning>
+  Make sure to change the JWT secret in production! Use a secure random string.
+</Warning>
+
+## Setting Up Server Hooks
+
+Create `src/hooks.server.ts` to handle Bknd requests:
+
+```typescript src/hooks.server.ts
+import type { Handle } from "@sveltejs/kit";
+import { serve } from "bknd/adapter/sveltekit";
+import { env } from "$env/dynamic/private";
+import config from "../bknd.config";
+
+const bkndHandler = serve(config, env);
+
+export const handle: Handle = async ({ event, resolve }) => {
+  // Handle bknd API requests
+  const pathname = event.url.pathname;
+  if (pathname.startsWith("/api/") || pathname.startsWith("/admin")) {
+    const res = await bkndHandler(event);
+    if (res.status !== 404) {
+      return res;
+    }
+  }
+
+  return resolve(event);
+};
+```
+
+<Note>
+  The hook intercepts requests to `/api/*` and `/admin` routes, passing them to Bknd. All other requests are handled normally by SvelteKit.
+</Note>
+
+## Environment Configuration
+
+Use SvelteKit's dynamic environment imports for universal runtime support:
+
+```typescript
+import { env } from "$env/dynamic/private";
+```
+
+This ensures your app works across different deployment platforms (Node, Vercel, Cloudflare Workers, etc.).
+
+## Using Bknd in Server Load Functions
+
+Access Bknd data in `+page.server.ts`:
+
+```typescript src/routes/+page.server.ts
+import { getApp } from "bknd/adapter/sveltekit";
+import config from "../../bknd.config";
+import { env } from "$env/dynamic/private";
+import type { PageServerLoad } from "./$types";
+
+export const load: PageServerLoad = async () => {
+  const app = await getApp(config, env);
+  const api = app.getApi();
+  
+  const todos = await api.data.entity("todos").findMany();
+  
+  return {
+    todos
+  };
+};
+```
+
+## Using Data in Components
+
+Access the data in your Svelte component:
+
+```svelte src/routes/+page.svelte
+<script lang="ts">
+  import type { PageData } from "./$types";
+  
+  export let data: PageData;
+</script>
+
+<h1>Todos</h1>
+<ul>
+  {#each data.todos as todo}
+    <li>{todo.title} - {todo.done === "true" ? "✓" : "○"}</li>
+  {/each}
+</ul>
+```
+
+## Form Actions
+
+Handle form submissions with server actions:
+
+```typescript src/routes/todos/+page.server.ts
+import { getApp } from "bknd/adapter/sveltekit";
+import config from "../../../bknd.config";
+import { env } from "$env/dynamic/private";
+import type { Actions } from "./$types";
+import { fail, redirect } from "@sveltejs/kit";
+
+export const actions = {
+  create: async ({ request }) => {
+    const app = await getApp(config, env);
+    const api = app.getApi();
+    
+    const data = await request.formData();
+    const title = data.get("title");
+    
+    if (!title) {
+      return fail(400, { title, missing: true });
+    }
+    
+    await api.data.entity("todos").create({
+      title: title.toString(),
+      done: "false",
+    });
+    
+    throw redirect(303, "/todos");
+  }
+} satisfies Actions;
+```
+
+```svelte src/routes/todos/+page.svelte
+<form method="POST" action="?/create">
+  <input name="title" required />
+  <button type="submit">Create Todo</button>
+</form>
+```
+
+## Authentication
+
+Verify authentication in protected routes:
+
+```typescript src/routes/protected/+page.server.ts
+import { getApp } from "bknd/adapter/sveltekit";
+import config from "../../../bknd.config";
+import { env } from "$env/dynamic/private";
+import { redirect } from "@sveltejs/kit";
+import type { PageServerLoad } from "./$types";
+
+export const load: PageServerLoad = async ({ request }) => {
+  const app = await getApp(config, env);
+  const api = app.getApi({ headers: request.headers });
+  
+  try {
+    await api.verifyAuth();
+    const user = api.getUser();
+    return { user };
+  } catch {
+    throw redirect(303, "/login");
+  }
+};
+```
+
+## Admin UI Integration
+
+The admin UI is automatically available at `/admin` through the hooks configuration. Make sure the `adminBasepath` in your config matches the path you're intercepting in `hooks.server.ts`.
+
+## Example Project
+
+Check out the complete example in the repository:
+- [SvelteKit Example](https://github.com/bknd/bknd/tree/main/examples/sveltekit)
+
+## Deployment
+
+SvelteKit can be deployed to various platforms:
+- **Node.js**: Use the `@sveltejs/adapter-node`
+- **Vercel**: Use the `@sveltejs/adapter-vercel`
+- **Cloudflare**: Use the `@sveltejs/adapter-cloudflare`
+
+The Bknd SvelteKit adapter works across all these platforms when using dynamic environment variables.
+
+## Related Resources
+
+- [Configuration](/api/config)
+- [Authentication](/auth)
+- [Data API](/data)
+- [Admin UI](/ui/overview)

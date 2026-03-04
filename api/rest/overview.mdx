@@ -1,0 +1,336 @@
+---
+title: REST API Overview
+description: Learn about Bknd's REST API for managing data, authentication, and media
+---
+
+Bknd automatically generates a comprehensive REST API for your application, providing endpoints for data operations, authentication, and media management.
+
+## What is the REST API?
+
+The REST API exposes your Bknd backend through HTTP endpoints that follow RESTful conventions. It provides:
+
+- **Data Operations** - Full CRUD operations for all your entities
+- **Authentication** - User login, registration, and session management
+- **Media Management** - File uploads, downloads, and storage
+- **Type-Safe Schemas** - JSON Schema endpoints for validation
+- **Query Support** - Advanced filtering, sorting, and pagination
+
+## Base Paths
+
+The REST API is organized into three main modules:
+
+<CardGroup cols={3}>
+  <Card title="Data API" icon="database">
+    **Base path**: `/api/data`
+    
+    Manage entities, relations, and perform database operations.
+  </Card>
+  
+  <Card title="Auth API" icon="lock">
+    **Base path**: `/api/auth`
+    
+    Handle user authentication and authorization.
+  </Card>
+  
+  <Card title="Media API" icon="image">
+    **Base path**: `/api/media`
+    
+    Upload and manage files and media assets.
+  </Card>
+</CardGroup>
+
+## API Structure
+
+All base paths are configurable in your Bknd application:
+
+```typescript
+import { bknd } from "bknd";
+
+const app = bknd({
+  data: {
+    basepath: "/api/data", // Default
+    entities: { /* ... */ }
+  },
+  auth: {
+    basepath: "/api/auth", // Default
+    strategies: { /* ... */ }
+  },
+  media: {
+    basepath: "/api/media", // Default
+    storage: { /* ... */ }
+  }
+});
+```
+
+## Authentication
+
+Most API endpoints require authentication. Bknd supports two authentication methods:
+
+### Cookie-Based Authentication
+
+After logging in, authentication tokens are automatically stored in HTTP-only cookies:
+
+```bash
+curl -X POST https://your-app.com/api/auth/password/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com","password":"secret"}' \
+  -c cookies.txt
+
+# Subsequent requests include the cookie
+curl https://your-app.com/api/data/entity/posts \
+  -b cookies.txt
+```
+
+### Bearer Token Authentication
+
+You can also use JWT tokens in the Authorization header:
+
+```bash
+# Login and extract token
+TOKEN=$(curl -X POST https://your-app.com/api/auth/password/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com","password":"secret"}' \
+  | jq -r '.token')
+
+# Use token in requests
+curl https://your-app.com/api/data/entity/posts \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+## Request Format
+
+All API requests should use JSON for request and response bodies:
+
+```bash
+curl -X POST https://your-app.com/api/data/entity/posts \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{
+    "title": "My First Post",
+    "content": "Hello, world!",
+    "published": true
+  }'
+```
+
+## Response Format
+
+API responses follow a consistent structure:
+
+### Success Response
+
+```json
+{
+  "data": {
+    "id": 1,
+    "title": "My First Post",
+    "content": "Hello, world!",
+    "published": true,
+    "created_at": "2024-03-04T10:30:00Z",
+    "updated_at": "2024-03-04T10:30:00Z"
+  },
+  "meta": {
+    "total": 1
+  }
+}
+```
+
+### Error Response
+
+```json
+{
+  "error": "Not found",
+  "status": 404
+}
+```
+
+Or for validation errors:
+
+```json
+{
+  "success": false,
+  "errors": [
+    {
+      "path": ["email"],
+      "message": "Invalid email format"
+    }
+  ]
+}
+```
+
+## Pagination
+
+List endpoints support pagination using `limit` and `offset` parameters:
+
+```bash
+curl "https://your-app.com/api/data/entity/posts?limit=10&offset=0"
+```
+
+Response includes pagination metadata:
+
+```json
+{
+  "data": [/* ... */],
+  "meta": {
+    "total": 42,
+    "limit": 10,
+    "offset": 0
+  }
+}
+```
+
+## Filtering
+
+Use query operators to filter results:
+
+```bash
+# Query endpoint for complex filters
+curl -X POST https://your-app.com/api/data/entity/posts/query \
+  -H "Content-Type: application/json" \
+  -d '{
+    "where": {
+      "published": true,
+      "created_at": { "$gte": "2024-01-01" }
+    },
+    "limit": 10,
+    "sort": { "by": "created_at", "dir": "desc" }
+  }'
+```
+
+Supported operators:
+
+- `$eq` - Equal to
+- `$ne` - Not equal to
+- `$gt` - Greater than
+- `$gte` - Greater than or equal to
+- `$lt` - Less than
+- `$lte` - Less than or equal to
+- `$in` - In array
+- `$nin` - Not in array
+- `$like` - Pattern matching
+- `$null` - Is null
+- `$and` - Logical AND
+- `$or` - Logical OR
+
+## Sorting
+
+Sort results using the `sort` parameter:
+
+```bash
+# URL parameter
+curl "https://your-app.com/api/data/entity/posts?sort=created_at"
+
+# Query body
+curl -X POST https://your-app.com/api/data/entity/posts/query \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sort": { "by": "created_at", "dir": "desc" }
+  }'
+```
+
+## Field Selection
+
+Select specific fields to include in the response:
+
+```bash
+curl "https://your-app.com/api/data/entity/posts?select=id&select=title&select=created_at"
+```
+
+## Relations
+
+Load related entities using the `with` parameter:
+
+```bash
+curl -X POST https://your-app.com/api/data/entity/posts/query \
+  -H "Content-Type: application/json" \
+  -d '{
+    "with": {
+      "author": {},
+      "comments": {
+        "limit": 5
+      }
+    }
+  }'
+```
+
+Response includes nested data:
+
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "title": "My Post",
+      "author": {
+        "id": 1,
+        "name": "John Doe",
+        "email": "john@example.com"
+      },
+      "comments": [
+        { "id": 1, "content": "Great post!" },
+        { "id": 2, "content": "Thanks for sharing" }
+      ]
+    }
+  ]
+}
+```
+
+## JSON Schema
+
+Retrieve JSON Schema for entities to validate data:
+
+```bash
+# Get schema for an entity
+curl https://your-app.com/api/data/schemas/posts
+
+# Get schema for create context
+curl https://your-app.com/api/data/schemas/posts/create
+
+# Get schema for update context
+curl https://your-app.com/api/data/schemas/posts/update
+```
+
+## Rate Limiting
+
+Rate limiting is not enforced by default but can be configured using middleware. Consult your deployment documentation for specific rate limit policies.
+
+## CORS
+
+CORS is configured per deployment. For local development, all origins are typically allowed. In production, configure CORS in your application:
+
+```typescript
+import { cors } from "hono/cors";
+
+const app = bknd({ /* ... */ });
+
+app.server.use(
+  "/api/*",
+  cors({
+    origin: "https://your-frontend.com",
+    credentials: true,
+  })
+);
+```
+
+## OpenAPI Specification
+
+Bknd can generate OpenAPI/Swagger documentation for your API. The specification is automatically generated based on your entity definitions and available endpoints.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="API Endpoints" icon="list" href="/api/rest/endpoints">
+    Explore all available REST API endpoints
+  </Card>
+  
+  <Card title="Data Module" icon="database" href="/data/overview">
+    Learn about entity definitions and queries
+  </Card>
+  
+  <Card title="Authentication" icon="lock" href="/auth/overview">
+    Configure authentication strategies
+  </Card>
+  
+  <Card title="Media Management" icon="image" href="/media/overview">
+    Handle file uploads and storage
+  </Card>
+</CardGroup>

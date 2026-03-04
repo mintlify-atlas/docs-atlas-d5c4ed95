@@ -1,0 +1,320 @@
+---
+title: Storage Adapters
+description: Configure storage backends for Bknd media management
+---
+
+Bknd supports multiple storage backends through a flexible adapter system. Each adapter implements the `StorageAdapter` interface, providing a consistent API regardless of the underlying storage provider.
+
+## Available Adapters
+
+Bknd includes built-in support for:
+
+- **AWS S3** - Amazon S3 and S3-compatible storage
+- **Cloudinary** - Cloud-based image and video management
+
+## AWS S3 Adapter
+
+The S3 adapter works with Amazon S3 and any S3-compatible storage service like Cloudflare R2, MinIO, DigitalOcean Spaces, and more.
+
+### Configuration
+
+```typescript
+import { App } from "bknd";
+
+const app = new App({
+  media: {
+    enabled: true,
+    adapter: {
+      type: "s3",
+      config: {
+        access_key: process.env.S3_ACCESS_KEY,
+        secret_access_key: process.env.S3_SECRET_KEY,
+        url: process.env.S3_URL
+      }
+    }
+  }
+});
+```
+
+### Configuration Options
+
+<ParamField path="access_key" type="string" required>
+  AWS access key ID or compatible service access key
+</ParamField>
+
+<ParamField path="secret_access_key" type="string" required>
+  AWS secret access key or compatible service secret key
+</ParamField>
+
+<ParamField path="url" type="string" required>
+  URL to S3 compatible endpoint without trailing slash.
+  
+  **Examples:**
+  - AWS S3: `https://{bucket}.s3.{region}.amazonaws.com`
+  - Cloudflare R2: `https://{account_id}.r2.cloudflarestorage.com/{bucket}`
+  - MinIO: `https://minio.example.com/{bucket}`
+</ParamField>
+
+### Example: Cloudflare R2
+
+```typescript
+const app = new App({
+  media: {
+    enabled: true,
+    adapter: {
+      type: "s3",
+      config: {
+        access_key: process.env.R2_ACCESS_KEY,
+        secret_access_key: process.env.R2_SECRET_KEY,
+        url: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${process.env.R2_BUCKET}`
+      }
+    }
+  }
+});
+```
+
+### Example: AWS S3
+
+```typescript
+const app = new App({
+  media: {
+    enabled: true,
+    adapter: {
+      type: "s3",
+      config: {
+        access_key: process.env.AWS_ACCESS_KEY_ID,
+        secret_access_key: process.env.AWS_SECRET_ACCESS_KEY,
+        url: `https://${process.env.AWS_S3_BUCKET}.s3.${process.env.AWS_REGION}.amazonaws.com`
+      }
+    }
+  }
+});
+```
+
+### Implementation Details
+
+The S3 adapter uses the AWS SDK client internally and supports:
+
+- **PUT Object** - Upload files to S3
+- **GET Object** - Retrieve files with proper headers
+- **DELETE Object** - Remove files from storage
+- **HEAD Object** - Get file metadata without downloading
+- **LIST Objects** - List files with optional prefix filtering
+
+From the source code (`StorageS3Adapter.ts:116-140`):
+
+```typescript
+async putObject(
+  key: string,
+  body: FileBody,
+  params: Omit<PutObjectRequest, "Bucket" | "Key"> = {},
+) {
+  const url = this.getUrl(key, {});
+  const res = await this.client.fetch(url, {
+    method: "PUT",
+    body,
+    headers: isFile(body)
+      ? {
+          // required for node environments
+          "Content-Length": String(body.size),
+        }
+      : {},
+  });
+
+  if (!res.ok) {
+    throw new Error(`Failed to upload object: ${res.status} ${res.statusText}`);
+  }
+
+  return String(res.headers.get("etag"));
+}
+```
+
+## Cloudinary Adapter
+
+Cloudinary provides cloud-based image and video management with built-in transformations and optimizations.
+
+### Configuration
+
+```typescript
+import { App } from "bknd";
+
+const app = new App({
+  media: {
+    enabled: true,
+    adapter: {
+      type: "cloudinary",
+      config: {
+        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+        api_key: process.env.CLOUDINARY_API_KEY,
+        api_secret: process.env.CLOUDINARY_API_SECRET,
+        upload_preset: "my-preset" // optional
+      }
+    }
+  }
+});
+```
+
+### Configuration Options
+
+<ParamField path="cloud_name" type="string" required>
+  Your Cloudinary cloud name
+</ParamField>
+
+<ParamField path="api_key" type="string" required>
+  Your Cloudinary API key
+</ParamField>
+
+<ParamField path="api_secret" type="string" required>
+  Your Cloudinary API secret
+</ParamField>
+
+<ParamField path="upload_preset" type="string">
+  Optional upload preset for unsigned uploads
+</ParamField>
+
+### Implementation Details
+
+The Cloudinary adapter automatically:
+
+- Detects file type (image, video, raw) and uses the appropriate resource type
+- Extracts image dimensions for images
+- Generates signed URLs for secure access
+- Handles file format conversions
+
+From the source code (`StorageCloudinaryAdapter.ts:88-128`):
+
+```typescript
+async putObject(_key: string, body: FileBody) {
+  // remove extension, as it is added by cloudinary
+  const key = _key.replace(/\.[a-z0-9]{2,5}$/, "");
+
+  const formData = new FormData();
+  formData.append("file", body as any);
+  formData.append("public_id", key);
+  formData.append("api_key", this.config.api_key);
+
+  if (this.config.upload_preset) {
+    formData.append("upload_preset", this.config.upload_preset);
+  }
+
+  const result = await fetch(
+    `https://api.cloudinary.com/v1_1/${this.config.cloud_name}/auto/upload`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+      },
+      body: formData,
+    },
+  );
+
+  if (!result.ok) {
+    return undefined;
+  }
+
+  const data = (await result.json()) as CloudinaryPutObjectResponse;
+
+  return {
+    name: data.public_id + "." + data.format,
+    etag: data.etag,
+    meta: {
+      type: this.getMimeType(data),
+      size: data.bytes,
+    },
+  };
+}
+```
+
+<Note>
+  Cloudinary implements **eventual consistency** for search results. Changes to assets are reflected within a few seconds.
+</Note>
+
+## Creating Custom Adapters
+
+You can create custom storage adapters by extending the `StorageAdapter` abstract class:
+
+```typescript
+import { StorageAdapter } from "bknd/media";
+import type { FileBody, FileListObject, FileMeta } from "bknd/media";
+
+export class MyCustomAdapter extends StorageAdapter {
+  constructor(config: MyConfig) {
+    super();
+    // Initialize your adapter
+  }
+
+  getName(): string {
+    return "my-custom-adapter";
+  }
+
+  async listObjects(prefix?: string): Promise<FileListObject[]> {
+    // Implement listing files
+  }
+
+  async putObject(key: string, body: FileBody): Promise<string | FileUploadPayload | undefined> {
+    // Implement file upload
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    // Implement file deletion
+  }
+
+  async objectExists(key: string): Promise<boolean> {
+    // Check if object exists
+  }
+
+  async getObject(key: string, headers: Headers): Promise<Response> {
+    // Implement file retrieval
+  }
+
+  getObjectUrl(key: string): string {
+    // Return public URL for object
+  }
+
+  async getObjectMeta(key: string): Promise<FileMeta> {
+    // Get file metadata
+  }
+
+  getSchema(): s.Schema | undefined {
+    // Return configuration schema
+  }
+
+  toJSON(secrets?: boolean): any {
+    // Serialize adapter configuration
+  }
+}
+```
+
+### Required Methods
+
+All storage adapters must implement these methods from `StorageAdapter.ts:6-36`:
+
+- `getName()` - Unique identifier for the adapter
+- `listObjects(prefix?)` - List objects with optional prefix
+- `putObject(key, body)` - Upload a file
+- `deleteObject(key)` - Delete a file
+- `objectExists(key)` - Check if file exists
+- `getObject(key, headers)` - Retrieve file as Response
+- `getObjectUrl(key)` - Get public URL
+- `getObjectMeta(key)` - Get file metadata (type, size)
+- `getSchema()` - Configuration schema
+- `toJSON(secrets?)` - Serialize configuration
+
+## Switching Adapters
+
+You can switch between adapters by updating your configuration. The media system will continue to work with the new adapter, but note:
+
+<Warning>
+  Files stored in one adapter are not automatically migrated to another. You'll need to handle data migration separately if switching providers.
+</Warning>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="File Uploads" icon="upload" href="/media/file-uploads">
+    Learn how to upload files to your storage adapter
+  </Card>
+  <Card title="Media Overview" icon="image" href="/media/overview">
+    Back to media overview
+  </Card>
+</CardGroup>

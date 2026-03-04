@@ -1,0 +1,403 @@
+---
+title: AWS Lambda Deployment
+description: Deploy Bknd on AWS Lambda with automated deployment script
+---
+
+## Overview
+
+AWS Lambda provides a serverless compute platform for running Bknd backends. This guide covers deployment using Lambda Function URLs, which provide a simple HTTPS endpoint without requiring API Gateway.
+
+## Prerequisites
+
+- AWS account with CLI configured
+- AWS CLI installed and configured: `aws configure`
+- Node.js 18+ installed
+- esbuild for bundling
+
+## Quick Start
+
+### 1. Project Setup
+
+Create a new directory for your Lambda function:
+
+```bash
+mkdir my-bknd-lambda
+cd my-bknd-lambda
+npm init -y
+npm install bknd
+npm install -D esbuild dotenv
+```
+
+### 2. Create Lambda Handler
+
+Create `index.mjs`:
+
+```javascript
+import { serve } from "bknd/adapter/aws";
+
+export const handler = serve({
+  // Local assets for admin UI
+  assets: {
+    mode: "local",
+    root: "./static",
+  },
+  connection: {
+    url: process.env.DB_URL,
+    authToken: process.env.DB_TOKEN,
+  },
+});
+```
+
+### 3. Environment Configuration
+
+Create `.env` file with your configuration:
+
+```bash
+DB_URL=libsql://your-database.turso.io
+DB_TOKEN=your-auth-token
+JWT_SECRET=your-secure-random-string
+```
+
+**Important:** Add `.env` to `.gitignore` to avoid committing secrets.
+
+### 4. Deployment Script
+
+Create `deploy.sh` (automated deployment):
+
+```bash
+#!/bin/bash
+
+# Configuration
+FUNCTION_NAME="bknd-lambda"
+ROLE_NAME="bknd-lambda-execution-role"
+RUNTIME="nodejs22.x"
+HANDLER="index.handler"
+ARCHITECTURE="arm64"
+MEMORY="1024"
+TIMEOUT="30"
+ENTRY_FILE="index.mjs"
+ZIP_FILE="lambda.zip"
+
+# Build
+echo "Building Lambda package..."
+rm -rf dist && mkdir dist
+
+# Copy static assets (admin UI)
+node_modules/.bin/bknd copy-assets --out=dist/static
+
+# Bundle with esbuild
+if ! npx esbuild $ENTRY_FILE --bundle --format=cjs --platform=browser --external:fs --minify --outfile=dist/index.js; then
+  echo "Error: esbuild failed"
+  exit 1
+fi
+
+# Create deployment package
+( cd dist && zip -r $ZIP_FILE . )
+
+# Load environment variables
+if [ -f .env ]; then
+  export $(grep -v '^#' .env | xargs)
+else
+  echo ".env file not found!"
+  exit 1
+fi
+
+# Prepare environment variables for Lambda
+ENV_VARS=$(awk -F= '{printf "%s=\"%s\",", $1, $2}' .env | sed 's/,$//')
+
+# Create IAM trust policy
+cat > trust-policy.json << EOL
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "lambda.amazonaws.com"
+      },
+      "Action": "sts:AssumeRole"
+    }
+  ]
+}
+EOL
+
+# Create IAM role if needed
+ROLE_ARN=$(aws iam get-role --role-name $ROLE_NAME --query "Role.Arn" --output text 2>/dev/null)
+
+if [ -z "$ROLE_ARN" ]; then
+  echo "Creating IAM role..."
+  aws iam create-role --role-name $ROLE_NAME --assume-role-policy-document file://trust-policy.json
+  aws iam attach-role-policy --role-name $ROLE_NAME --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+  sleep 10
+  ROLE_ARN=$(aws iam get-role --role-name $ROLE_NAME --query "Role.Arn" --output text)
+fi
+
+# Create or update Lambda function
+LAMBDA_ARN=$(aws lambda get-function --function-name $FUNCTION_NAME --query "Configuration.FunctionArn" --output text 2>/dev/null)
+
+if [ -z "$LAMBDA_ARN" ]; then
+  echo "Creating Lambda function..."
+  aws lambda create-function \
+    --function-name $FUNCTION_NAME \
+    --zip-file fileb://dist/$ZIP_FILE \
+    --handler $HANDLER \
+    --runtime $RUNTIME \
+    --role $ROLE_ARN \
+    --architectures $ARCHITECTURE \
+    --memory-size $MEMORY \
+    --timeout $TIMEOUT \
+    --environment Variables="{$ENV_VARS}"
+else
+  echo "Updating Lambda function..."
+  aws lambda update-function-code --function-name $FUNCTION_NAME --zip-file fileb://dist/$ZIP_FILE
+  aws lambda wait function-updated --function-name $FUNCTION_NAME
+  aws lambda update-function-configuration \
+    --function-name $FUNCTION_NAME \
+    --memory-size $MEMORY \
+    --timeout $TIMEOUT \
+    --environment Variables="{$ENV_VARS}"
+fi
+
+# Create Function URL if needed
+FUNCTION_URL=$(aws lambda get-function-url-config --function-name $FUNCTION_NAME --query "FunctionUrl" --output text 2>/dev/null)
+
+if [ -z "$FUNCTION_URL" ]; then
+  echo "Creating Function URL..."
+  FUNCTION_URL=$(aws lambda create-function-url-config \
+    --function-name $FUNCTION_NAME \
+    --auth-type NONE \
+    --query "FunctionUrl" --output text)
+  
+  aws lambda add-permission \
+    --function-name $FUNCTION_NAME \
+    --action lambda:InvokeFunctionUrl \
+    --principal "*" \
+    --statement-id public-access \
+    --function-url-auth-type NONE
+fi
+
+echo "Deployment completed!"
+echo "Function URL: $FUNCTION_URL"
+```
+
+Make it executable:
+
+```bash
+chmod +x deploy.sh
+```
+
+### 5. Deploy
+
+```bash
+./deploy.sh
+```
+
+The script will:
+1. Build and bundle your code
+2. Copy static assets
+3. Create/update IAM role
+4. Deploy Lambda function
+5. Create public Function URL
+6. Output the URL
+
+## Manual Deployment
+
+If you prefer manual deployment:
+
+### 1. Build
+
+```bash
+# Create build directory
+mkdir dist
+
+# Copy assets
+npx bknd copy-assets --out=dist/static
+
+# Bundle code
+npx esbuild index.mjs --bundle --format=cjs --platform=browser --external:fs --minify --outfile=dist/index.js
+
+# Create zip
+cd dist && zip -r lambda.zip .
+```
+
+### 2. Create Function via AWS Console
+
+1. Go to AWS Lambda console
+2. Create function
+3. Choose "Author from scratch"
+4. Runtime: Node.js 22.x
+5. Architecture: arm64
+6. Upload `lambda.zip`
+7. Set handler: `index.handler`
+8. Configure environment variables
+9. Create Function URL
+
+### 3. Configure
+
+**Memory:** 1024 MB (adjust based on usage)
+**Timeout:** 30 seconds
+**Environment Variables:**
+- `DB_URL`
+- `DB_TOKEN`
+- `JWT_SECRET`
+
+## Database Configuration
+
+### Recommended: Turso
+
+Lambda works well with Turso's edge database:
+
+```bash
+# Create database
+turso db create my-lambda-db
+
+# Get credentials
+turso db show my-lambda-db
+```
+
+Set environment variables in Lambda:
+- `DB_URL`: Your Turso database URL
+- `DB_TOKEN`: Your Turso auth token
+
+### Alternative: DynamoDB
+
+For AWS-native solution, use DynamoDB (requires additional configuration).
+
+### Alternative: RDS
+
+For PostgreSQL/MySQL, use RDS with VPC configuration.
+
+## Performance Optimization
+
+### Cold Start Reduction
+
+1. **Use ARM64 architecture:** Faster and cheaper
+2. **Minimize bundle size:** Use esbuild with `--minify`
+3. **Provisioned concurrency:** For production workloads
+
+```bash
+aws lambda put-provisioned-concurrency-config \
+  --function-name bknd-lambda \
+  --provisioned-concurrent-executions 1
+```
+
+### Memory Configuration
+
+Start with 1024 MB and adjust based on CloudWatch metrics:
+
+```bash
+aws lambda update-function-configuration \
+  --function-name bknd-lambda \
+  --memory-size 2048
+```
+
+## Security
+
+### IAM Permissions
+
+The deployment script creates a role with basic execution permissions. For production:
+
+1. **Restrict permissions:** Only grant necessary access
+2. **Use IAM authentication:** For Function URLs
+3. **Enable VPC:** For database access (if using RDS)
+
+### Environment Variables
+
+Store secrets in AWS Secrets Manager or Parameter Store:
+
+```javascript
+import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+
+const client = new SecretsManagerClient();
+const secret = await client.send(
+  new GetSecretValueCommand({ SecretId: "bknd/jwt-secret" })
+);
+```
+
+## Monitoring
+
+### CloudWatch Logs
+
+View logs in CloudWatch:
+
+```bash
+aws logs tail /aws/lambda/bknd-lambda --follow
+```
+
+### Metrics
+
+Monitor in CloudWatch:
+- Invocations
+- Duration
+- Errors
+- Throttles
+
+### Alarms
+
+Create alarms for error rates:
+
+```bash
+aws cloudwatch put-metric-alarm \
+  --alarm-name bknd-lambda-errors \
+  --metric-name Errors \
+  --namespace AWS/Lambda \
+  --statistic Sum \
+  --period 300 \
+  --evaluation-periods 1 \
+  --threshold 10 \
+  --comparison-operator GreaterThanThreshold
+```
+
+## Custom Domain
+
+Use CloudFront + Lambda Function URL for custom domains:
+
+1. Create CloudFront distribution
+2. Set origin to Lambda Function URL
+3. Configure custom domain in Route 53
+4. Add SSL certificate via ACM
+
+## Cleanup
+
+To remove all resources:
+
+Create `clean.sh`:
+
+```bash
+#!/bin/bash
+
+FUNCTION_NAME="bknd-lambda"
+ROLE_NAME="bknd-lambda-execution-role"
+
+# Delete function
+aws lambda delete-function --function-name $FUNCTION_NAME
+
+# Detach policies and delete role
+aws iam detach-role-policy --role-name $ROLE_NAME --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+aws iam delete-role --role-name $ROLE_NAME
+
+echo "Cleanup completed!"
+```
+
+## Costs
+
+**AWS Lambda Pricing:**
+- First 1M requests/month: Free
+- $0.20 per 1M requests thereafter
+- $0.0000166667 per GB-second (arm64)
+
+**Example:** 100K requests/month with 512MB, 1s avg duration = ~$0.10/month
+
+## Example Project
+
+Check out the [AWS Lambda example](https://github.com/bknd/bknd/tree/main/examples/aws-lambda) for complete implementation including:
+- Deployment scripts
+- Environment configuration
+- Testing utilities
+
+## Next Steps
+
+- Configure [authentication](/auth/overview)
+- Set up [media storage](/media/overview) with S3
+- Learn about [database options](/data/databases)
+- Explore [API Gateway](/deployment/aws) integration

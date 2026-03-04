@@ -1,0 +1,490 @@
+---
+title: Installation
+description: Install Bknd in your project with your preferred package manager
+---
+
+This guide covers different ways to install and set up Bknd in your project.
+
+## Prerequisites
+
+<Warning>
+  Bknd requires **Node.js 22.13 or higher** due to the native `node:sqlite` module.
+</Warning>
+
+Verify your Node.js version:
+
+```bash
+node --version
+```
+
+If you need to upgrade Node.js:
+
+- Download from [nodejs.org](https://nodejs.org)
+- Use [nvm](https://github.com/nvm-sh/nvm): `nvm install 22`
+- Use [fnm](https://github.com/Schniz/fnm): `fnm install 22`
+
+## Package Manager Installation
+
+Install Bknd using your preferred package manager:
+
+<CodeGroup>
+  ```bash npm
+  npm install bknd
+  ```
+
+  ```bash yarn
+  yarn add bknd
+  ```
+
+  ```bash pnpm
+  pnpm add bknd
+  ```
+
+  ```bash bun
+  bun add bknd
+  ```
+</CodeGroup>
+
+<Note>
+  Bknd is a single package that includes the backend, admin UI, client SDK, and CLI. You only install what you need based on your imports.
+</Note>
+
+## Package Exports
+
+Bknd provides multiple entry points for different use cases:
+
+| Import | Purpose |
+|--------|--------|
+| `bknd` | Core backend functionality and schema builders |
+| `bknd/adapter/node` | Node.js runtime adapter |
+| `bknd/adapter/bun` | Bun runtime adapter |
+| `bknd/adapter/nextjs` | Next.js framework adapter |
+| `bknd/adapter/react-router` | React Router framework adapter |
+| `bknd/adapter/astro` | Astro framework adapter |
+| `bknd/adapter/cloudflare` | Cloudflare Workers adapter |
+| `bknd/adapter/browser` | Browser runtime adapter |
+| `bknd/ui` | Admin UI React components |
+| `bknd/client` | TypeScript SDK and React hooks |
+| `bknd/elements` | Pre-built React components for auth and media |
+
+## Runtime-Specific Setup
+
+### Node.js
+
+For Node.js projects, create an entry file:
+
+```javascript index.js
+import { serve } from "bknd/adapter/node";
+
+serve();
+```
+
+Add a start script to your `package.json`:
+
+```json package.json
+{
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  }
+}
+```
+
+<Note>
+  Make sure to set `"type": "module"` in your `package.json` to use ES modules.
+</Note>
+
+### Bun
+
+For Bun projects:
+
+```typescript index.ts
+import { serve } from "bknd/adapter/bun";
+
+serve();
+```
+
+Run with:
+
+```bash
+bun index.ts
+```
+
+Or add to your `package.json`:
+
+```json package.json
+{
+  "scripts": {
+    "start": "bun index.ts",
+    "dev": "bun --watch index.ts"
+  }
+}
+```
+
+### Deno
+
+Bknd works with Deno using Web Standards:
+
+```typescript main.ts
+import { serve } from "npm:bknd/adapter/node";
+
+serve();
+```
+
+Run with:
+
+```bash
+deno run --allow-net --allow-read --allow-write main.ts
+```
+
+## Framework Integration
+
+### Next.js
+
+<Steps>
+  <Step title="Install dependencies">
+    ```bash
+    npm install bknd
+    ```
+  </Step>
+
+  <Step title="Create API route">
+    Create `app/api/[[...bknd]]/route.ts`:
+
+    ```typescript app/api/[[...bknd]]/route.ts
+    import { serve } from "bknd/adapter/nextjs";
+
+    const handler = serve();
+
+    export const GET = handler;
+    export const POST = handler;
+    export const PUT = handler;
+    export const PATCH = handler;
+    export const DELETE = handler;
+    ```
+  </Step>
+
+  <Step title="Add admin UI (optional)">
+    Create `app/admin/[[...admin]]/page.tsx`:
+
+    ```tsx app/admin/[[...admin]]/page.tsx
+    import { Admin } from "bknd/ui";
+    import "bknd/dist/styles.css";
+
+    export default function AdminPage() {
+      return <Admin withProvider />;
+    }
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  The `[[...bknd]]` and `[[...admin]]` syntax creates catch-all routes in Next.js, allowing Bknd to handle all sub-paths.
+</Note>
+
+### React Router
+
+<Steps>
+  <Step title="Install dependencies">
+    ```bash
+    npm install bknd
+    ```
+  </Step>
+
+  <Step title="Create Bknd instance">
+    Create `app/bknd.ts`:
+
+    ```typescript app/bknd.ts
+    import { getApp as createBkndApp } from "bknd/adapter/react-router";
+
+    export async function getApp() {
+      return await createBkndApp({
+        connection: {
+          url: "file:data.db",
+        },
+      });
+    }
+    ```
+  </Step>
+
+  <Step title="Create API route">
+    Create `app/routes/api.$.ts`:
+
+    ```typescript app/routes/api.$.ts
+    import { getApp } from "~/bknd";
+
+    const handler = async (args: { request: Request }) => {
+      const app = await getApp();
+      return app.fetch(args.request);
+    };
+
+    export const loader = handler;
+    export const action = handler;
+    ```
+  </Step>
+
+  <Step title="Add admin UI (optional)">
+    Create `app/routes/admin.$.tsx`:
+
+    ```tsx app/routes/admin.$.tsx
+    import { Admin } from "bknd/ui";
+    import "bknd/dist/styles.css";
+
+    export default function AdminPage() {
+      return <Admin withProvider />;
+    }
+    ```
+  </Step>
+</Steps>
+
+### Astro
+
+<Steps>
+  <Step title="Install dependencies">
+    ```bash
+    npm install bknd
+    ```
+  </Step>
+
+  <Step title="Create configuration">
+    Create `src/bknd.ts`:
+
+    ```typescript src/bknd.ts
+    export const config = {
+      connection: {
+        url: "file:data.db",
+      },
+    };
+    ```
+  </Step>
+
+  <Step title="Create API endpoint">
+    Create `src/pages/api/[...api].ts`:
+
+    ```typescript src/pages/api/[...api].ts
+    import type { APIContext } from "astro";
+    import { serve } from "bknd/adapter/astro";
+    import { config } from "../../bknd";
+
+    export const prerender = false;
+    export const ALL = serve<APIContext>(config);
+    ```
+  </Step>
+</Steps>
+
+### SvelteKit
+
+<Steps>
+  <Step title="Install dependencies">
+    ```bash
+    npm install bknd
+    ```
+  </Step>
+
+  <Step title="Create API route">
+    Create `src/routes/api/[[...bknd]]/+server.ts`:
+
+    ```typescript src/routes/api/[[...bknd]]/+server.ts
+    import { serve } from "bknd/adapter/sveltekit";
+
+    const handler = serve();
+
+    export const GET = handler;
+    export const POST = handler;
+    export const PUT = handler;
+    export const PATCH = handler;
+    export const DELETE = handler;
+    ```
+  </Step>
+</Steps>
+
+## Cloudflare Workers
+
+For Cloudflare Workers deployment:
+
+```typescript src/index.ts
+import { serve } from "bknd/adapter/cloudflare";
+
+export default serve({
+  connection: {
+    // Use Cloudflare D1
+    url: "d1://DB",
+  },
+});
+```
+
+Configure your `wrangler.toml`:
+
+```toml wrangler.toml
+name = "my-bknd-app"
+main = "src/index.ts"
+compatibility_date = "2024-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "my-database"
+database_id = "your-database-id"
+```
+
+## Browser (Client-Side)
+
+For client-side only applications (development/prototyping):
+
+```tsx App.tsx
+import { BkndBrowserApp } from "bknd/adapter/browser";
+import { boolean, em, entity, text } from "bknd";
+
+const schema = em({
+  todos: entity("todos", {
+    title: text(),
+    done: boolean(),
+  }),
+});
+
+const config = {
+  config: {
+    data: schema.toJSON(),
+  },
+};
+
+export default function App() {
+  return (
+    <BkndBrowserApp {...config}>
+      {/* Your app content */}
+    </BkndBrowserApp>
+  );
+}
+```
+
+<Warning>
+  The browser adapter uses an in-memory database and is intended for development and prototyping only. Data will be lost on page refresh unless you configure persistence.
+</Warning>
+
+## CLI Installation
+
+The Bknd CLI is included when you install the package. You can run it using:
+
+```bash
+npx bknd run
+```
+
+For global installation:
+
+```bash
+npm install -g bknd
+bknd run
+```
+
+## Development Dependencies
+
+### TypeScript
+
+Bknd includes TypeScript types out of the box. No additional `@types` packages needed.
+
+For optimal type safety, declare your schema types:
+
+```typescript
+import { em, entity, text } from "bknd";
+
+const schema = em({
+  todos: entity("todos", {
+    title: text(),
+  }),
+});
+
+// Register your schema for autocomplete
+type Database = (typeof schema)["DB"];
+declare module "bknd" {
+  interface DB extends Database {}
+}
+```
+
+### React Peer Dependencies
+
+If you're using the admin UI or React components:
+
+```bash
+npm install react@19 react-dom@19
+```
+
+<Note>
+  Bknd requires React 19 or higher for the UI components.
+</Note>
+
+## Environment Variables
+
+Bknd can be configured using environment variables:
+
+```bash .env
+# Database connection
+DB_URL=file:data.db
+
+# Server configuration
+PORT=1337
+
+# JWT secret for authentication
+JWT_SECRET=your-secret-key
+
+# Media storage
+MEDIA_ADAPTER=s3
+S3_BUCKET=my-bucket
+S3_REGION=us-east-1
+```
+
+Load them in your application:
+
+```javascript
+import { serve } from "bknd/adapter/node";
+
+serve({
+  connection: {
+    url: process.env.DB_URL,
+  },
+  config: {
+    auth: {
+      enabled: true,
+      jwt: {
+        secret: process.env.JWT_SECRET,
+      },
+    },
+  },
+});
+```
+
+## Verification
+
+Verify your installation by starting the server:
+
+```bash
+node index.js
+# or
+bun index.ts
+```
+
+You should see:
+
+```
+Server is running on http://localhost:1337
+```
+
+Visit `http://localhost:1337` to access the admin UI.
+
+## Next Steps
+
+Now that Bknd is installed, learn how to use it:
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Build your first backend in 5 minutes
+  </Card>
+  <Card title="Configuration" icon="gear" href="/api/config">
+    Learn about configuration options
+  </Card>
+  <Card title="Deployment" icon="cloud" href="/deployment/standalone">
+    Deploy to production
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/app">
+    Explore the full API
+  </Card>
+</CardGroup>

@@ -1,0 +1,437 @@
+---
+title: "Migrations"
+description: "Automatically manage database schema changes"
+---
+
+## Automatic Migrations
+
+Bknd automatically syncs your database schema with your entity definitions. When you add fields, create entities, or change your schema, Bknd detects the changes and updates the database.
+
+<Note>
+Migrations are handled automatically by the SchemaManager. You don't need to write migration files manually.
+</Note>
+
+## How It Works
+
+The SchemaManager:
+
+1. **Introspects** the current database schema
+2. **Compares** it with your entity definitions
+3. **Generates** the necessary SQL statements
+4. **Executes** the changes to sync the database
+
+## Schema Sync
+
+Sync your database schema with your entities:
+
+```typescript
+import { serve } from "bknd/adapter/node";
+
+serve({
+  async onBoot(ctx) {
+    // Sync schema on startup
+    await ctx.data.schema().sync();
+  },
+});
+```
+
+### Sync Options
+
+```typescript
+await ctx.data.schema().sync({
+  force: false,  // Throw error if conflicts
+  drop: false,   // Drop columns and tables not in schema
+});
+```
+
+**Options:**
+
+- `force` - Throw error on conflicts (default: `false`)
+- `drop` - Remove fields/tables not in schema (default: `false`)
+
+<Warning>
+Be careful with `drop: true` in production. It will delete columns and tables that aren't in your schema.
+</Warning>
+
+## Detecting Changes
+
+Get a diff of schema changes without applying them:
+
+```typescript
+const diff = await ctx.data.schema().getDiff();
+
+for (const table of diff) {
+  console.log(`Table: ${table.name}`);
+  
+  if (table.isNew) {
+    console.log("  → New table");
+  }
+  
+  if (table.columns.add.length > 0) {
+    console.log("  + Columns:", table.columns.add);
+  }
+  
+  if (table.columns.drop.length > 0) {
+    console.log("  - Columns:", table.columns.drop);
+  }
+  
+  if (table.indices.add.length > 0) {
+    console.log("  + Indices:", table.indices.add);
+  }
+}
+```
+
+### Diff Structure
+
+```typescript
+type SchemaDiffTable = {
+  name: string;
+  isNew: boolean;        // True if table doesn't exist
+  isDrop?: boolean;      // True if table should be dropped
+  columns: {
+    add: string[];       // Columns to add
+    drop: string[];      // Columns to remove
+    change: string[];    // Columns that changed (ignored)
+  };
+  indices: {
+    add: string[];       // Indices to create
+    drop: string[];      // Indices to remove
+  };
+};
+```
+
+## Common Scenarios
+
+### Adding a New Field
+
+When you add a field to an entity:
+
+```typescript
+const users = entity("users", {
+  name: text().required(),
+  email: text().required(),
+  // New field
+  phone: text(),
+});
+```
+
+Run sync to add the column:
+
+```typescript
+await ctx.data.schema().sync();
+// Executes: ALTER TABLE users ADD COLUMN phone TEXT;
+```
+
+### Adding a New Entity
+
+When you create a new entity:
+
+```typescript
+const comments = entity("comments", {
+  content: text().required(),
+  userId: number().required(),
+  postId: number().required(),
+});
+
+const { DB } = em({
+  users,
+  posts,
+  comments, // New entity
+});
+```
+
+Run sync to create the table:
+
+```typescript
+await ctx.data.schema().sync();
+// Executes: CREATE TABLE comments (id INTEGER PRIMARY KEY, content TEXT NOT NULL, ...);
+```
+
+### Adding Relations
+
+When you add a relation:
+
+```typescript
+em(
+  { users, posts, comments },
+  ({ relation }, entities) => {
+    // New relation
+    relation(entities.comments).manyToOne(entities.posts, {
+      references: "post",
+    });
+  }
+);
+```
+
+The foreign key is added automatically:
+
+```typescript
+await ctx.data.schema().sync();
+// Adds postId column with foreign key constraint
+```
+
+### Adding Indices
+
+When you add an index:
+
+```typescript
+import { index } from "bknd/data";
+
+em(
+  { users },
+  ({ index }, entities) => {
+    // New index
+    index(entities.users).on(["email"], true); // unique
+  }
+);
+```
+
+Run sync to create the index:
+
+```typescript
+await ctx.data.schema().sync();
+// Executes: CREATE UNIQUE INDEX users_email ON users(email);
+```
+
+## Development Workflow
+
+### Local Development
+
+Sync automatically on server start:
+
+```typescript
+import { serve } from "bknd/adapter/node";
+
+serve({
+  async onBoot(ctx) {
+    if (process.env.NODE_ENV === "development") {
+      await ctx.data.schema().sync();
+      console.log("Database schema synced");
+    }
+  },
+});
+```
+
+### Production
+
+For production, you might want to:
+
+1. Review changes before applying
+2. Use a migration script
+3. Apply changes during deployment
+
+```typescript
+// migration.ts
+import { createApp } from "./app";
+
+const app = await createApp();
+const ctx = app.context();
+
+// Get changes
+const diff = await ctx.data.schema().getDiff();
+
+console.log("Pending changes:", diff);
+
+// Confirm before applying
+const confirmed = await confirm("Apply changes?");
+
+if (confirmed) {
+  await ctx.data.schema().sync();
+  console.log("Schema updated");
+}
+```
+
+## Schema Introspection
+
+Inspect the current database schema:
+
+```typescript
+const tables = await ctx.data.schema().introspect();
+
+for (const table of tables) {
+  console.log(`Table: ${table.name}`);
+  console.log("Columns:", table.columns.map(c => c.name));
+  console.log("Indices:", table.indices.map(i => i.name));
+}
+```
+
+### Table Metadata
+
+```typescript
+type IntrospectedTable = {
+  name: string;
+  isView: boolean;
+  columns: {
+    name: string;
+    dataType: string;
+    isNullable: boolean;
+    isAutoIncrementing: boolean;
+    hasDefaultValue: boolean;
+    comment?: string;
+  }[];
+  indices: {
+    name: string;
+    table: string;
+    isUnique: boolean;
+    columns: { name: string; order: number }[];
+  }[];
+};
+```
+
+## Limitations
+
+<Warning>
+Currently, schema sync has some limitations:
+
+- **Column changes**: Modifying column types is not supported
+- **Renaming**: Renaming columns/tables appears as drop + add
+- **Data migration**: Custom data transformations must be done manually
+</Warning>
+
+### Unsupported Changes
+
+These changes require manual migration:
+
+```typescript
+// ❌ Changing field type
+const users = entity("users", {
+  age: text(), // Was number before
+});
+
+// ❌ Renaming field
+const users = entity("users", {
+  fullName: text(), // Was "name" before
+});
+```
+
+For these cases, manually:
+
+1. Create a new column
+2. Copy/transform data
+3. Drop the old column
+
+## Database-Specific Features
+
+### SQLite
+
+SQLite has some limitations:
+
+- Cannot drop columns (without recreating table)
+- Cannot modify columns
+- Limited foreign key support
+
+Bknd handles these automatically where possible.
+
+### PostgreSQL
+
+PostgreSQL supports more advanced features:
+
+- Full ALTER TABLE support
+- Can modify columns
+- Better constraint management
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Sync in development, review in production">
+    Auto-sync in development, but review changes in production:
+    
+    ```typescript
+    if (process.env.NODE_ENV === "development") {
+      await ctx.data.schema().sync();
+    } else {
+      // Log pending changes only
+      const diff = await ctx.data.schema().getDiff();
+      if (diff.length > 0) {
+        console.warn("Pending schema changes:", diff);
+      }
+    }
+    ```
+  </Accordion>
+  
+  <Accordion title="Use indices for performance">
+    Add indices for frequently queried fields:
+    
+    ```typescript
+    em({ users }, ({ index }, entities) => {
+      index(entities.users).on(["email"], true);
+      index(entities.users).on(["createdAt"]);
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Backup before sync in production">
+    Always backup your database before syncing in production:
+    
+    ```typescript
+    // Backup database
+    await backupDatabase();
+    
+    // Then sync
+    await ctx.data.schema().sync();
+    ```
+  </Accordion>
+  
+  <Accordion title="Test migrations locally first">
+    Test schema changes with production data locally:
+    
+    ```bash
+    # Copy production database
+    pg_dump production > local.sql
+    psql local < local.sql
+    
+    # Test migration
+    npm run migrate
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Advanced Usage
+
+### Custom Migration Logic
+
+For complex migrations, access the underlying Kysely schema builder:
+
+```typescript
+const schema = ctx.data.connection.kysely.schema;
+
+// Create table manually
+await schema
+  .createTable("custom_table")
+  .addColumn("id", "integer", col => col.primaryKey())
+  .addColumn("name", "text")
+  .execute();
+
+// Add index manually
+await schema
+  .createIndex("custom_index")
+  .on("custom_table")
+  .column("name")
+  .execute();
+```
+
+### Exclude Tables
+
+Some tables are automatically excluded from introspection:
+
+```typescript
+SchemaManager.EXCLUDE_TABLES = [
+  "libsql_wasm_func_table",
+  "sqlite_sequence",
+  "_cf_KV",
+];
+```
+
+Tables with `bknd` in the name are also excluded.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Databases" icon="server" href="/data/databases">
+    Learn about database connections.
+  </Card>
+  
+  <Card title="Entities" icon="database" href="/data/entities">
+    Learn how to define entities.
+  </Card>
+</CardGroup>

@@ -1,0 +1,251 @@
+---
+title: UI Components
+description: Reusable UI components available in the Admin UI package
+---
+
+## Available Components
+
+The Admin UI exports several reusable components that you can use in your own applications.
+
+## Buttons
+
+### Button
+
+A versatile button component with multiple variants and sizes.
+
+```tsx
+import { Button } from 'bknd/ui'
+import { TbPlus } from 'react-icons/tb'
+
+<Button 
+  variant="primary" 
+  size="default"
+  IconLeft={TbPlus}
+  onClick={() => console.log('clicked')}
+>
+  Create New
+</Button>
+```
+
+**Props:**
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `variant` | `'default' \| 'primary' \| 'ghost' \| 'outline' \| 'red' \| 'subtlered'` | `'default'` | Visual style |
+| `size` | `'smaller' \| 'small' \| 'default' \| 'large'` | `'default'` | Button size |
+| `IconLeft` | `React.ComponentType` | - | Icon component to show on the left |
+| `IconRight` | `React.ComponentType` | - | Icon component to show on the right |
+| `iconSize` | `number` | Auto | Custom icon size |
+| `disabled` | `boolean` | `false` | Disable button |
+
+### IconButton
+
+A button that displays only an icon.
+
+```tsx
+import { IconButton } from 'bknd/ui'
+import { TbTrash } from 'react-icons/tb'
+
+<IconButton Icon={TbTrash} onClick={handleDelete} />
+```
+
+## Data Display
+
+### DataTable
+
+A full-featured data table with sorting, pagination, and row actions.
+
+```tsx
+import { DataTable } from 'bknd/ui'
+
+<DataTable
+  data={users}
+  columns={['id', 'name', 'email']}
+  page={1}
+  perPage={10}
+  total={100}
+  onClickRow={(row) => navigate(`/users/${row.id}`)}
+  onClickPage={(page) => setPage(page)}
+  onClickSort={(column) => handleSort(column)}
+  sort={{ by: 'name', dir: 'asc' }}
+  perPageOptions={[10, 25, 50, 100]}
+  onClickPerPage={(perPage) => setPerPage(perPage)}
+  rowActions={[
+    {
+      label: 'Edit',
+      icon: TbEdit,
+      onClick: (row) => handleEdit(row)
+    },
+    {
+      label: 'Delete',
+      icon: TbTrash,
+      onClick: (row) => handleDelete(row)
+    }
+  ]}
+/>
+```
+
+**Props:**
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `data` | `T[] \| null` | Array of data rows (null = loading) |
+| `columns` | `string[]` | Column keys to display |
+| `onClickRow` | `(row: T) => void` | Row click handler |
+| `onClickPage` | `(page: number) => void` | Page change handler |
+| `page` | `number` | Current page number |
+| `perPage` | `number` | Items per page |
+| `total` | `number` | Total number of items |
+| `sort` | `{ by?: string; dir?: 'asc' \| 'desc' }` | Current sort state |
+| `onClickSort` | `(column: string) => void` | Sort handler |
+| `rowActions` | `DropdownItem[]` | Actions for each row |
+| `renderHeader` | `(column: string) => ReactNode` | Custom header renderer |
+| `renderValue` | `({ value, property }) => ReactNode` | Custom cell renderer |
+
+### JsonViewer
+
+Display JSON data with syntax highlighting and expand/collapse.
+
+```tsx
+import { JsonViewer } from 'bknd/ui'
+
+<JsonViewer 
+  json={data} 
+  expand={2} 
+  showCopy 
+/>
+```
+
+## Forms
+
+### JSON Schema Form
+
+Automatically generate forms from JSON Schema definitions.
+
+```tsx
+import * as Form from 'bknd/ui'
+
+const schema = {
+  type: 'object',
+  properties: {
+    name: { type: 'string', title: 'Name' },
+    email: { type: 'string', format: 'email' },
+    age: { type: 'number', minimum: 0 }
+  },
+  required: ['name', 'email']
+}
+
+<Form.Form
+  schema={schema}
+  initialValues={{ name: '', email: '' }}
+  onSubmit={(data) => console.log(data)}
+  validateOn="submit"
+>
+  <Form.Field name="" />
+  <button type="submit">Submit</button>
+</Form.Form>
+```
+
+**Form Props:**
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `schema` | `JSONSchema` | JSON Schema definition |
+| `initialValues` | `object` | Initial form data |
+| `onSubmit` | `(data) => void` | Submit handler |
+| `onChange` | `(data, name, value, context) => void` | Change handler |
+| `validateOn` | `'change' \| 'submit'` | When to validate |
+| `readOnly` | `boolean` | Make form read-only |
+
+## App Shell Components
+
+Layout components for building admin interfaces.
+
+```tsx
+import * as AppShell from 'bknd/ui'
+import { TbHome, TbUsers } from 'react-icons/tb'
+
+<AppShell.Root>
+  <AppShell.Header>
+    <AppShell.Logo />
+    <nav>
+      <AppShell.NavLink Icon={TbHome} to="/">
+        Home
+      </AppShell.NavLink>
+      <AppShell.NavLink Icon={TbUsers} to="/users">
+        Users
+      </AppShell.NavLink>
+    </nav>
+  </AppShell.Header>
+  
+  <AppShell.Content>
+    <AppShell.Main>
+      {/* Main content */}
+    </AppShell.Main>
+    
+    <AppShell.Sidebar>
+      <AppShell.SectionHeader>Filters</AppShell.SectionHeader>
+      {/* Sidebar content */}
+    </AppShell.Sidebar>
+  </AppShell.Content>
+</AppShell.Root>
+```
+
+### AppShell Components
+
+- **Root** - Container for the entire app shell
+- **Header** - Top navigation bar
+- **NavLink** - Navigation link with active state
+- **Content** - Main content area container
+- **Main** - Primary content area
+- **Sidebar** - Resizable sidebar with click-outside to close
+- **SectionHeader** - Section header with title
+- **SectionHeaderTitle** - Styled section title
+- **SidebarLink** - Link for use in sidebars
+- **SectionHeaderTabs** - Tabbed navigation in section headers
+
+## Display Components
+
+### Logo
+
+The Bknd logo with theme support.
+
+```tsx
+import { Logo } from 'bknd/ui'
+
+<Logo theme="dark" />
+```
+
+### Alert
+
+Display alerts and notifications.
+
+```tsx
+import { Alert } from 'bknd/ui'
+
+<Alert variant="error">Something went wrong</Alert>
+```
+
+### Empty
+
+Empty state component.
+
+```tsx
+import { Empty } from 'bknd/ui'
+
+<Empty message="No items found" />
+```
+
+## Styling
+
+All components use Tailwind CSS and are styled with a consistent design system. Make sure to import the CSS:
+
+```tsx
+import 'bknd/dist/main.css'
+```
+
+Components support className prop for custom styling:
+
+```tsx
+<Button className="my-custom-class">Click me</Button>
+```

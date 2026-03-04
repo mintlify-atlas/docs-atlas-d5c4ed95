@@ -1,0 +1,481 @@
+---
+title: Permissions & Policies
+description: Fine-grained authorization control with permissions, roles, and policies
+---
+
+Bknd's authorization system provides fine-grained access control through permissions, roles, and policies. This allows you to define who can do what in your application.
+
+## Permission
+
+The `Permission` class represents a single permission that can be granted to users or roles.
+
+### Constructor
+
+```typescript
+new Permission<Name, Options, Context>(
+  name: string,
+  options?: PermissionOptions,
+  context?: ObjectSchema
+)
+```
+
+<ParamField path="name" type="string" required>
+  Unique permission identifier (e.g., 'posts.create', 'users.delete')
+</ParamField>
+
+<ParamField path="options" type="PermissionOptions">
+  <ParamField path="options.description" type="string">
+    Human-readable description of the permission
+  </ParamField>
+  
+  <ParamField path="options.filterable" type="boolean">
+    Whether this permission supports filtering (for row-level security)
+  </ParamField>
+</ParamField>
+
+<ParamField path="context" type="ObjectSchema">
+  Schema for permission context validation (used with policies)
+</ParamField>
+
+### Methods
+
+#### isFilterable
+
+```typescript
+isFilterable(): boolean
+```
+
+Returns whether the permission supports filtering.
+
+#### parseContext
+
+```typescript
+parseContext(ctx: ContextValue, opts?: ParseOptions): ContextValue
+```
+
+Parse and validate permission context against the schema.
+
+<ParamField path="ctx" type="ContextValue" required>
+  Context data to validate
+</ParamField>
+
+<ParamField path="opts" type="ParseOptions">
+  Parsing options
+</ParamField>
+
+<ResponseField name="context" type="ContextValue">
+  Validated context data
+</ResponseField>
+
+### Example
+
+```typescript
+import { Permission } from 'bknd';
+import { s } from 'bknd/utils';
+
+// Simple permission
+const readPosts = new Permission('posts.read', {
+  description: 'Read blog posts',
+  filterable: true,
+});
+
+// Permission with context schema
+const updatePost = new Permission(
+  'posts.update',
+  { description: 'Update blog posts' },
+  s.object({
+    authorId: s.number(),
+    postId: s.number(),
+  })
+);
+```
+
+## Policy
+
+The `Policy` class defines conditional access rules for permissions.
+
+### Constructor
+
+```typescript
+new Policy<Schema>(content?: PolicySchema)
+```
+
+<ParamField path="content" type="PolicySchema">
+  <ParamField path="content.description" type="string">
+    Human-readable policy description
+  </ParamField>
+  
+  <ParamField path="content.effect" type="'allow' | 'deny' | 'filter'" default="allow">
+    Policy effect type
+  </ParamField>
+  
+  <ParamField path="content.condition" type="ObjectQuery">
+    Condition query that must be met for policy to apply
+  </ParamField>
+  
+  <ParamField path="content.filter" type="ObjectQuery">
+    Filter query to apply to results (for row-level security)
+  </ParamField>
+</ParamField>
+
+### Methods
+
+#### meetsCondition
+
+```typescript
+meetsCondition(context: object, vars?: Record<string, any>): boolean
+```
+
+Check if the given context meets the policy condition.
+
+<ParamField path="context" type="object" required>
+  Context object to evaluate
+</ParamField>
+
+<ParamField path="vars" type="Record<string, any>">
+  Variables for placeholder replacement (e.g., `@userId`)
+</ParamField>
+
+<ResponseField name="meets" type="boolean">
+  True if condition is met or no condition is defined
+</ResponseField>
+
+#### meetsFilter
+
+```typescript
+meetsFilter(subject: object, vars?: Record<string, any>): boolean
+```
+
+Check if the subject meets the policy filter.
+
+<ParamField path="subject" type="object" required>
+  Subject object to filter
+</ParamField>
+
+<ParamField path="vars" type="Record<string, any>">
+  Variables for placeholder replacement
+</ParamField>
+
+<ResponseField name="meets" type="boolean">
+  True if filter is met or no filter is defined
+</ResponseField>
+
+#### getFiltered
+
+```typescript
+getFiltered<Given extends any[]>(given: Given): Given
+```
+
+Filter an array of items based on the policy filter.
+
+<ParamField path="given" type="any[]" required>
+  Array of items to filter
+</ParamField>
+
+<ResponseField name="filtered" type="any[]">
+  Filtered array containing only items that meet the filter
+</ResponseField>
+
+#### getReplacedFilter
+
+```typescript
+getReplacedFilter(context: object, fallback?: any): ObjectQuery
+```
+
+Get the filter query with placeholders replaced.
+
+<ParamField path="context" type="object" required>
+  Context for placeholder values
+</ParamField>
+
+<ParamField path="fallback" type="any">
+  Fallback value for missing placeholders
+</ParamField>
+
+<ResponseField name="filter" type="ObjectQuery">
+  Filter query with replaced placeholders
+</ResponseField>
+
+### Example
+
+```typescript
+import { Policy } from 'bknd';
+
+// Allow access only if user is the author
+const authorOnlyPolicy = new Policy({
+  description: 'User can only access their own posts',
+  effect: 'filter',
+  filter: {
+    authorId: '@userId',
+  },
+});
+
+// Check if policy allows access
+const post = { id: 1, authorId: 42, title: 'My Post' };
+const vars = { userId: 42 };
+
+const canAccess = authorOnlyPolicy.meetsFilter(post, vars); // true
+
+// Filter multiple posts
+const posts = [
+  { id: 1, authorId: 42 },
+  { id: 2, authorId: 99 },
+  { id: 3, authorId: 42 },
+];
+
+const myPosts = posts.filter(p => 
+  authorOnlyPolicy.meetsFilter(p, vars)
+); // [{ id: 1 }, { id: 3 }]
+```
+
+## Role
+
+The `Role` class defines a collection of permissions granted to users.
+
+### Constructor
+
+```typescript
+new Role(
+  name: string,
+  permissions: RolePermission[],
+  is_default?: boolean,
+  implicit_allow?: boolean
+)
+```
+
+<ParamField path="name" type="string" required>
+  Unique role identifier (e.g., 'admin', 'editor', 'viewer')
+</ParamField>
+
+<ParamField path="permissions" type="RolePermission[]" required>
+  Array of role permissions
+</ParamField>
+
+<ParamField path="is_default" type="boolean" default={false}>
+  Whether this is the default role for new users
+</ParamField>
+
+<ParamField path="implicit_allow" type="boolean" default={false}>
+  Allow all permissions by default (superuser role)
+</ParamField>
+
+### Static Methods
+
+#### create
+
+```typescript
+static create(name: string, config: RoleSchema): Role
+```
+
+Create a role from configuration.
+
+<ParamField path="name" type="string" required>
+  Role name
+</ParamField>
+
+<ParamField path="config" type="RoleSchema" required>
+  <ParamField path="config.permissions" type="Array<string | RolePermissionSchema>">
+    Array of permission names or permission objects with policies
+  </ParamField>
+  
+  <ParamField path="config.is_default" type="boolean">
+    Whether this is the default role
+  </ParamField>
+  
+  <ParamField path="config.implicit_allow" type="boolean">
+    Allow all permissions implicitly
+  </ParamField>
+</ParamField>
+
+<ResponseField name="role" type="Role">
+  Created role instance
+</ResponseField>
+
+### Example
+
+```typescript
+import { Role, RolePermission, Permission, Policy } from 'bknd';
+
+// Create a role programmatically
+const editorRole = new Role(
+  'editor',
+  [
+    new RolePermission(
+      new Permission('posts.read'),
+      [],
+      'allow'
+    ),
+    new RolePermission(
+      new Permission('posts.update'),
+      [
+        new Policy({
+          description: 'Can only edit own posts',
+          effect: 'filter',
+          filter: { authorId: '@userId' },
+        }),
+      ],
+      'allow'
+    ),
+  ],
+  false,
+  false
+);
+
+// Create a role from configuration
+const viewerRole = Role.create('viewer', {
+  permissions: [
+    'posts.read',
+    'comments.read',
+  ],
+  is_default: true,
+});
+
+// Create admin with implicit allow
+const adminRole = Role.create('admin', {
+  implicit_allow: true,
+});
+```
+
+## RolePermission
+
+The `RolePermission` class links a permission to a role with optional policies.
+
+### Constructor
+
+```typescript
+new RolePermission(
+  permission: Permission,
+  policies?: Policy[],
+  effect?: 'allow' | 'deny'
+)
+```
+
+<ParamField path="permission" type="Permission" required>
+  The permission to grant
+</ParamField>
+
+<ParamField path="policies" type="Policy[]" default="[]">
+  Policies that apply to this permission
+</ParamField>
+
+<ParamField path="effect" type="'allow' | 'deny'" default="allow">
+  Whether to allow or deny the permission
+</ParamField>
+
+## Complete Example
+
+Here's a complete example of setting up a permission system:
+
+```typescript
+import { Permission, Policy, Role, RolePermission } from 'bknd';
+import { s } from 'bknd/utils';
+
+// Define permissions
+const permissions = {
+  postsRead: new Permission('posts.read', {
+    description: 'Read blog posts',
+    filterable: true,
+  }),
+  postsCreate: new Permission('posts.create', {
+    description: 'Create new blog posts',
+  }),
+  postsUpdate: new Permission('posts.update', {
+    description: 'Update blog posts',
+    filterable: true,
+  }),
+  postsDelete: new Permission('posts.delete', {
+    description: 'Delete blog posts',
+    filterable: true,
+  }),
+};
+
+// Define policies
+const ownPostsOnly = new Policy({
+  description: 'User can only access their own posts',
+  effect: 'filter',
+  filter: { authorId: '@userId' },
+});
+
+const publishedOnly = new Policy({
+  description: 'User can only see published posts',
+  effect: 'filter',
+  filter: { status: 'published' },
+});
+
+// Define roles
+const roles = {
+  viewer: Role.create('viewer', {
+    permissions: [
+      {
+        permission: 'posts.read',
+        effect: 'allow',
+        policies: [publishedOnly],
+      },
+    ],
+    is_default: true,
+  }),
+  
+  author: Role.create('author', {
+    permissions: [
+      'posts.read',
+      'posts.create',
+      {
+        permission: 'posts.update',
+        effect: 'allow',
+        policies: [ownPostsOnly],
+      },
+      {
+        permission: 'posts.delete',
+        effect: 'allow',
+        policies: [ownPostsOnly],
+      },
+    ],
+  }),
+  
+  admin: Role.create('admin', {
+    implicit_allow: true,
+  }),
+};
+```
+
+## Types
+
+### PermissionOptions
+
+```typescript
+type PermissionOptions = {
+  description?: string;
+  filterable?: boolean;
+};
+```
+
+### PolicySchema
+
+```typescript
+type PolicySchema = {
+  description?: string;
+  effect?: 'allow' | 'deny' | 'filter';
+  condition?: ObjectQuery;
+  filter?: ObjectQuery;
+};
+```
+
+### RoleSchema
+
+```typescript
+type RoleSchema = {
+  permissions?: Array<string | RolePermissionSchema>;
+  is_default?: boolean;
+  implicit_allow?: boolean;
+};
+```
+
+### RolePermissionSchema
+
+```typescript
+type RolePermissionSchema = {
+  permission: string;
+  effect?: 'allow' | 'deny';
+  policies?: PolicySchema[];
+};
+```

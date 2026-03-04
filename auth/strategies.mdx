@@ -1,0 +1,297 @@
+---
+title: Authentication Strategies
+description: Configure and use different authentication strategies in Bknd
+---
+
+Bknd supports multiple authentication strategies out of the box. Each strategy handles authentication differently and can be enabled or disabled independently.
+
+## Available Strategies
+
+### Password Strategy
+
+The password strategy authenticates users with email and password credentials.
+
+**Configuration**:
+
+```typescript
+strategies: {
+  password: {
+    type: "password",
+    enabled: true,
+    config: {
+      hashing: "sha256" | "bcrypt" | "plain",  // Hashing algorithm
+      rounds?: number,      // bcrypt rounds (1-10, default: 4)
+      minLength?: number    // Minimum password length (default: 8)
+    }
+  }
+}
+```
+
+**Source**: `auth/authenticate/strategies/PasswordStrategy.ts:9`
+
+#### Hashing Options
+
+- **`sha256`**: Fast SHA-256 hashing (default)
+- **`bcrypt`**: Secure bcrypt with configurable rounds
+- **`plain`**: No hashing (not recommended for production)
+
+#### Usage Example
+
+**Login**:
+
+```typescript
+// POST /api/auth/password/login
+const response = await fetch('/api/auth/password/login', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    email: 'user@example.com',
+    password: 'securepassword123'
+  })
+});
+
+const { user, token } = await response.json();
+```
+
+**Register**:
+
+```typescript
+// POST /api/auth/password/register
+const response = await fetch('/api/auth/password/register', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    email: 'newuser@example.com',
+    password: 'securepassword123'
+  })
+});
+
+const { user, token } = await response.json();
+```
+
+**Source**: `auth/authenticate/strategies/PasswordStrategy.ts:90`
+
+### OAuth Strategy
+
+The OAuth strategy supports OAuth 2.0 and OpenID Connect authentication with pre-configured providers.
+
+**Supported Providers**:
+
+- **GitHub** - OAuth 2.0
+- **Google** - OpenID Connect (OIDC)
+- Custom providers via `custom_oauth`
+
+#### GitHub Configuration
+
+```typescript
+strategies: {
+  github: {
+    type: "oauth",
+    enabled: true,
+    config: {
+      name: "github",
+      type: "oauth2",
+      client: {
+        client_id: "your-github-client-id",
+        client_secret: "your-github-client-secret"
+      }
+    }
+  }
+}
+```
+
+**Provider Details**:
+- Authorization endpoint: `https://github.com/login/oauth/authorize`
+- Token endpoint: `https://github.com/login/oauth/access_token`
+- Scopes: `read:user`, `user:email`
+- Supports PKCE (S256)
+
+**Source**: `auth/authenticate/strategies/oauth/issuers/github.ts:18`
+
+#### Google Configuration
+
+```typescript
+strategies: {
+  google: {
+    type: "oauth",
+    enabled: true,
+    config: {
+      name: "google",
+      type: "oidc",
+      client: {
+        client_id: "your-google-client-id",
+        client_secret: "your-google-client-secret"
+      }
+    }
+  }
+}
+```
+
+**Provider Details**:
+- Issuer: `https://accounts.google.com`
+- Uses OpenID Connect Discovery
+- Automatically fetches configuration from `/.well-known/openid-configuration`
+
+**Source**: `auth/authenticate/strategies/oauth/issuers/google.ts:14`
+
+#### OAuth Flow
+
+1. **Initiate Login**:
+
+```typescript
+// Redirect user to OAuth provider
+window.location.href = '/api/auth/github/login';
+```
+
+2. **Callback Handling**:
+
+The OAuth callback is handled automatically at `/api/auth/{provider}/callback`. After successful authentication:
+
+- User profile is retrieved from the provider
+- User is created or retrieved from the user pool
+- JWT token is generated
+- User is redirected to success path or returns JSON response
+
+**Source**: `auth/authenticate/strategies/oauth/OAuthStrategy.ts:325`
+
+3. **API-Based Flow** (for mobile/SPA):
+
+```typescript
+// Step 1: Get authorization URL
+const authResponse = await fetch('/api/auth/github/login', {
+  method: 'GET',
+  headers: { 'Accept': 'application/json' }
+});
+
+const { url, challenge, action } = await authResponse.json();
+
+// Step 2: Open URL in browser/webview
+window.open(url);
+
+// Step 3: Handle callback with challenge
+const tokenResponse = await fetch('/api/auth/github/callback', {
+  method: 'GET',
+  headers: {
+    'X-State-Challenge': challenge,
+    'X-State-Action': action
+  }
+});
+
+const { user, token } = await tokenResponse.json();
+```
+
+**Source**: `auth/authenticate/strategies/oauth/OAuthStrategy.ts:398`
+
+### Custom OAuth Strategy
+
+For providers not pre-configured, you can use the custom OAuth strategy:
+
+```typescript
+strategies: {
+  custom_provider: {
+    type: "custom_oauth",
+    enabled: true,
+    config: {
+      name: "custom_provider",
+      type: "oauth2", // or "oidc"
+      client: {
+        client_id: "your-client-id",
+        client_secret: "your-client-secret",
+        token_endpoint_auth_method: "client_secret_basic"
+      },
+      as: {
+        issuer: "https://provider.com",
+        authorization_endpoint: "https://provider.com/oauth/authorize",
+        token_endpoint: "https://provider.com/oauth/token",
+        userinfo_endpoint: "https://provider.com/oauth/userinfo",
+        scopes_supported: ["openid", "email", "profile"]
+      },
+      profile: async (info, config, tokenResponse) => {
+        return {
+          sub: info.id,
+          email: info.email,
+          ...info
+        };
+      }
+    }
+  }
+}
+```
+
+**Source**: `auth/authenticate/strategies/oauth/OAuthStrategy.ts:31`
+
+## Strategy Interface
+
+All strategies implement the `AuthStrategy` abstract class:
+
+```typescript
+abstract class AuthStrategy<Schema extends s.Schema = s.Schema> {
+  constructor(
+    protected config: s.Static<Schema>,
+    public type: string,      // Strategy type identifier
+    public name: string,       // Strategy name
+    public mode: "form" | "external" // Authentication mode
+  );
+
+  // Returns Hono controller for strategy endpoints
+  abstract getController(auth: Authenticator): Hono;
+
+  // Returns configuration schema
+  protected abstract getSchema(): Schema;
+
+  // Strategy actions (create, change, etc.)
+  getActions(): StrategyActions;
+}
+```
+
+**Source**: `auth/authenticate/strategies/Strategy.ts:12`
+
+## Checking Enabled Strategies
+
+You can check which strategies are enabled:
+
+```typescript
+// API endpoint
+const response = await fetch('/api/auth/strategies');
+const { strategies, basepath } = await response.json();
+
+// Returns enabled strategies only
+// {
+//   "strategies": {
+//     "password": { "type": "password", "enabled": true },
+//     "github": { "type": "oauth", "enabled": true }
+//   },
+//   "basepath": "/api/auth"
+// }
+```
+
+**Source**: `auth/api/AuthController.ts:172`
+
+## Strategy Actions
+
+Strategies can register actions for additional functionality:
+
+```typescript
+// Create action - allows creating users with strategy-specific processing
+strategy.registerAction("create", schema, async (input) => {
+  return {
+    ...input,
+    strategy_value: await this.hash(input.password)
+  };
+});
+
+// Available at: POST /api/auth/{strategy}/actions/create
+```
+
+**Source**: `auth/authenticate/strategies/PasswordStrategy.ts:23`
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Permissions" icon="shield" href="/auth/permissions">
+    Secure your strategies with role-based permissions
+  </Card>
+  <Card title="User Management" icon="users" href="/auth/user-management">
+    Manage users created through authentication strategies
+  </Card>
+</CardGroup>

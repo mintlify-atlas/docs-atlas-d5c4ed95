@@ -1,0 +1,396 @@
+---
+title: Integration Guide
+description: Step-by-step guide to integrate the Admin UI into your application
+---
+
+## Installation
+
+The Admin UI is included in the main `bknd` package:
+
+```bash
+npm install bknd react react-dom
+```
+
+## Basic Integration
+
+### Step 1: Import Styles
+
+Import the required CSS file in your app entry point:
+
+```tsx
+import 'bknd/dist/main.css'
+```
+
+### Step 2: Add the Admin Component
+
+Mount the Admin component with the `withProvider` option:
+
+```tsx
+import Admin from 'bknd/ui'
+import 'bknd/dist/main.css'
+
+function App() {
+  return (
+    <Admin
+      baseUrl="http://localhost:3000"
+      withProvider
+    />
+  )
+}
+
+export default App
+```
+
+This gives you a fully functional admin UI with:
+- Entity browsing and management
+- Automatic form generation
+- Authentication flows
+- User management
+
+## Framework-Specific Integration
+
+<Tabs>
+  <Tab title="Next.js">
+    ```tsx filename="app/admin/page.tsx"
+    'use client'
+    
+    import Admin from 'bknd/ui'
+    import 'bknd/dist/main.css'
+    
+    export default function AdminPage() {
+      return (
+        <Admin
+          baseUrl={process.env.NEXT_PUBLIC_API_URL}
+          withProvider
+          config={{
+            basepath: '/admin'
+          }}
+        />
+      )
+    }
+    ```
+
+    **Note:** The Admin component uses React hooks and must be a client component (`'use client'`).
+  </Tab>
+
+  <Tab title="React Router">
+    ```tsx filename="routes/admin.tsx"
+    import Admin from 'bknd/ui'
+    import 'bknd/dist/main.css'
+    
+    export default function AdminRoute() {
+      return (
+        <Admin
+          baseUrl="http://localhost:3000"
+          withProvider
+          config={{
+            basepath: '/admin'
+          }}
+        />
+      )
+    }
+    ```
+  </Tab>
+
+  <Tab title="Vite">
+    ```tsx filename="src/App.tsx"
+    import Admin from 'bknd/ui'
+    import 'bknd/dist/main.css'
+    
+    function App() {
+      return (
+        <Admin
+          baseUrl={import.meta.env.VITE_API_URL}
+          withProvider
+        />
+      )
+    }
+    
+    export default App
+    ```
+  </Tab>
+</Tabs>
+
+## Advanced Integration
+
+### Using an Existing ClientProvider
+
+If you already have a `ClientProvider` in your app, you can nest the Admin component without its own provider:
+
+```tsx
+import { ClientProvider } from 'bknd/client'
+import Admin from 'bknd/ui'
+import 'bknd/dist/main.css'
+
+function App() {
+  return (
+    <ClientProvider baseUrl="http://localhost:3000">
+      {/* Your other components */}
+      <Admin withProvider={false} />
+    </ClientProvider>
+  )
+}
+```
+
+### Custom Configuration
+
+Customize the admin UI with the `config` prop:
+
+```tsx
+import Admin from 'bknd/ui'
+import type { BkndAdminConfig } from 'bknd/ui'
+
+const adminConfig: BkndAdminConfig = {
+  basepath: '/admin',
+  logo_return_path: '/dashboard',
+  theme: 'dark',
+  appShell: {
+    userMenu: [
+      {
+        label: 'Settings',
+        onClick: () => navigate('/settings')
+      },
+      {
+        label: 'Logout',
+        onClick: () => handleLogout()
+      }
+    ]
+  },
+  entities: {
+    users: {
+      header: (context, entity, data) => {
+        if (context === 'list') {
+          return <h1>All Users</h1>
+        }
+      },
+      actions: (context, entity, data) => ({
+        primary: [
+          {
+            children: 'Export',
+            onClick: () => exportUsers()
+          }
+        ]
+      })
+    }
+  }
+}
+
+<Admin
+  baseUrl="http://localhost:3000"
+  withProvider
+  config={adminConfig}
+/>
+```
+
+## Customizing Entity Pages
+
+### Custom Headers and Footers
+
+```tsx
+const config: BkndAdminConfig = {
+  entities: {
+    posts: {
+      header: (context, entity, data) => {
+        switch (context) {
+          case 'list':
+            return <h1>Blog Posts</h1>
+          case 'create':
+            return <h1>Create New Post</h1>
+          case 'update':
+            return <h1>Edit: {data?.title}</h1>
+        }
+      },
+      footer: (context, entity, data) => {
+        if (context === 'update') {
+          return (
+            <div>Last updated: {data?.updated_at}</div>
+          )
+        }
+      }
+    }
+  }
+}
+```
+
+### Custom Field Renderers
+
+```tsx
+const config: BkndAdminConfig = {
+  entities: {
+    users: {
+      fields: {
+        avatar: {
+          render: (context, entity, field, { value, handleChange }) => {
+            if (context === 'list') {
+              return <img src={value} alt="Avatar" className="w-10 h-10 rounded-full" />
+            }
+            return (
+              <input
+                type="file"
+                onChange={(e) => handleFileUpload(e, handleChange)}
+              />
+            )
+          }
+        },
+        status: {
+          render: (context, entity, field, { value }) => {
+            const colors = {
+              active: 'green',
+              inactive: 'gray',
+              suspended: 'red'
+            }
+            return (
+              <span className={`text-${colors[value]}-600`}>
+                {value}
+              </span>
+            )
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+### Custom Actions
+
+Add custom actions to entity pages:
+
+```tsx
+const config: BkndAdminConfig = {
+  entities: {
+    users: {
+      actions: (context, entity, data) => {
+        if (context === 'list') {
+          return {
+            primary: [
+              {
+                children: 'Import Users',
+                IconLeft: TbUpload,
+                onClick: () => openImportDialog()
+              },
+              {
+                children: 'Export',
+                IconLeft: TbDownload,
+                onClick: () => exportUsers()
+              }
+            ],
+            context: [
+              {
+                label: 'Bulk Delete',
+                icon: TbTrash,
+                onClick: () => handleBulkDelete()
+              }
+            ]
+          }
+        }
+        
+        if (context === 'update' && data) {
+          return {
+            primary: [
+              {
+                children: 'Send Email',
+                onClick: () => sendEmail(data.email)
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+## Using Individual Components
+
+You can also use individual Admin UI components in your own pages:
+
+```tsx
+import { Button, DataTable } from 'bknd/ui'
+import { useQuery } from 'bknd/client'
+import 'bknd/dist/main.css'
+
+function CustomPage() {
+  const { data: users } = useQuery('users')
+  
+  return (
+    <div>
+      <h1>Custom User List</h1>
+      
+      <DataTable
+        data={users}
+        columns={['name', 'email', 'role']}
+        onClickRow={(user) => navigate(`/users/${user.id}`)}
+      />
+      
+      <Button
+        variant="primary"
+        onClick={() => navigate('/users/new')}
+      >
+        Add User
+      </Button>
+    </div>
+  )
+}
+```
+
+## Theming
+
+The Admin UI supports three theme modes:
+
+```tsx
+// Light theme
+<Admin config={{ theme: 'light' }} />
+
+// Dark theme
+<Admin config={{ theme: 'dark' }} />
+
+// System theme (follows OS preference)
+<Admin config={{ theme: 'system' }} />
+```
+
+The theme is applied using CSS classes and CSS variables, making it compatible with Tailwind's dark mode.
+
+## Routing
+
+The Admin UI uses its own internal routing. Set the `basepath` config option to mount it at a specific route:
+
+```tsx
+// Admin UI will handle all routes under /admin/*
+<Admin config={{ basepath: '/admin' }} />
+```
+
+Common routes:
+- `/` - Dashboard/entity list
+- `/:entity` - Entity list
+- `/:entity/new` - Create new record
+- `/:entity/:id` - View/edit record
+
+## TypeScript Support
+
+The Admin UI is fully typed. Import types for custom configurations:
+
+```tsx
+import type { 
+  BkndAdminConfig,
+  BkndAdminProps,
+  BkndAdminEntitiesOptions,
+  BkndAdminEntityOptions,
+  BkndAdminEntityContext
+} from 'bknd/ui'
+
+const config: BkndAdminConfig = {
+  // Type-safe configuration
+}
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="UI Components" icon="grid" href="./components">
+    Explore available UI components
+  </Card>
+  <Card title="Client SDK" icon="code" href="/api/client/overview">
+    Learn about the client SDK
+  </Card>
+</CardGroup>

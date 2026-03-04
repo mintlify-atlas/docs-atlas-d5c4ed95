@@ -1,0 +1,592 @@
+---
+title: "Modules"
+description: "Understanding Bknd's module system and how to work with built-in modules"
+---
+
+## What are Modules?
+
+Modules are self-contained units of functionality that encapsulate specific features in Bknd. Each module manages its own:
+
+- **Configuration schema**: Type-safe configuration with validation
+- **State management**: Internal state and lifecycle
+- **Routes**: HTTP endpoints exposed to clients
+- **Database entities**: Tables, relations, and indices
+- **Permissions**: Access control rules
+- **Events**: Custom events the module emits
+
+## Module Architecture
+
+All modules extend the base `Module` class:
+
+```typescript
+abstract class Module<Schema extends object = object> {
+  abstract getSchema(): SchemaObject;
+  abstract build(): Promise<void>;
+  
+  get config(): Schema;
+  get ctx(): ModuleBuildContext;
+  onServerInit(hono: Hono): void;
+}
+```
+
+Source: `app/src/modules/Module.ts:30`
+
+### Module Build Context
+
+Each module has access to a shared context during the build phase:
+
+```typescript
+type ModuleBuildContext = {
+  connection: Connection;      // Database connection
+  server: Hono<ServerEnv>;     // HTTP server instance
+  em: EntityManager;           // Entity management
+  emgr: EventManager;          // Event system
+  guard: Guard;                // Permission system
+  logger: DebugLogger;         // Debug logging
+  flags: BuildFlags;           // Build-time flags
+  helper: ModuleHelper;        // Utility functions
+  mcp: McpServer;              // Model Context Protocol server
+};
+```
+
+This context allows modules to interact with the framework and each other in a controlled way.
+
+Source: `app/src/modules/Module.ts:14`
+
+## Built-in Modules
+
+Bknd includes five core modules out of the box:
+
+### Server Module
+
+Manages HTTP server configuration and global middleware.
+
+```typescript
+import { App } from "bknd";
+
+const app = new App(connection);
+
+// Access server module
+const serverConfig = app.module.server.config;
+
+// Update CORS settings
+await app.module.server.schema().patch({
+  cors: {
+    origin: "https://example.com",
+    allow_methods: ["GET", "POST", "PATCH"],
+    allow_credentials: true
+  }
+});
+```
+
+**Configuration options:**
+
+- **cors**: CORS policy configuration
+  - `origin`: Allowed origins (* for all)
+  - `allow_methods`: Allowed HTTP methods
+  - `allow_headers`: Allowed request headers
+  - `allow_credentials`: Enable credentials
+
+- **mcp**: Model Context Protocol settings
+  - `enabled`: Enable MCP server
+  - `path`: MCP endpoint path
+  - `logLevel`: Logging verbosity
+
+Source: `app/src/modules/server/AppServer.ts:11`
+
+### Data Module
+
+Handles database entities, relations, and CRUD operations.
+
+```typescript
+// Define entities through config
+const app = new App(connection, {
+  data: {
+    basepath: "/api/data",
+    entities: {
+      posts: {
+        fields: {
+          title: { type: "string", required: true },
+          content: { type: "text" },
+          published: { type: "boolean", default: false },
+          author_id: { type: "uuid", required: true }
+        }
+      },
+      users: {
+        fields: {
+          email: { type: "string", required: true, unique: true },
+          name: { type: "string" }
+        }
+      }
+    },
+    relations: {
+      posts_author: {
+        type: "many-to-one",
+        from: "posts.author_id",
+        to: "users.id"
+      }
+    }
+  }
+});
+
+await app.build();
+
+// Access EntityManager
+const em = app.module.data.em;
+
+// Query entities
+const posts = await em.repo('posts').findMany({
+  where: { published: true },
+  include: { author: true }
+});
+```
+
+**Key features:**
+
+- **Entities**: Define database tables with typed fields
+- **Relations**: One-to-one, one-to-many, many-to-many
+- **Indices**: Create custom database indices
+- **Validation**: Automatic field validation
+- **CRUD API**: Auto-generated REST endpoints
+
+Source: `app/src/data/AppData.ts:10`
+
+### Auth Module
+
+Provides user authentication and authorization.
+
+```typescript
+// Configure authentication
+const app = new App(connection, {
+  auth: {
+    basepath: "/api/auth",
+    methods: ["email", "oauth"],
+    jwt: {
+      secret: process.env.JWT_SECRET,
+      expiresIn: "7d"
+    },
+    oauth: {
+      google: {
+        clientId: process.env.GOOGLE_CLIENT_ID,
+        clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+        redirectUri: "http://localhost:3000/auth/callback"
+      }
+    }
+  }
+});
+
+await app.build();
+
+// Create users
+const user = await app.createUser({
+  email: "user@example.com",
+  password: "secure_password"
+});
+
+// Check permissions
+const hasAccess = await app.module.auth.guard.check(
+  user,
+  'posts:create'
+);
+```
+
+**Authentication methods:**
+
+- Email/password
+- OAuth providers (Google, GitHub, etc.)
+- Magic links
+- JWT tokens
+
+**Authorization features:**
+
+- Role-based access control (RBAC)
+- Permission system
+- Resource-level permissions
+- Middleware integration
+
+### Media Module
+
+Handles file uploads and media storage.
+
+```typescript
+// Configure media storage
+const app = new App(connection, {
+  media: {
+    basepath: "/api/media",
+    storage: {
+      driver: "local",
+      basePath: "./uploads"
+    },
+    maxFileSize: 10 * 1024 * 1024, // 10MB
+    allowedTypes: ["image/*", "application/pdf"]
+  }
+});
+
+// Upload via API
+const formData = new FormData();
+formData.append('file', file);
+
+const response = await fetch('/api/media/upload', {
+  method: 'POST',
+  body: formData
+});
+
+const { url, id } = await response.json();
+```
+
+**Storage adapters:**
+
+- Local filesystem (Node.js)
+- R2 (Cloudflare)
+- S3 (AWS)
+- Cloudinary
+- OPFS (Browser)
+
+### Flows Module
+
+Enables workflow automation and event-driven logic.
+
+```typescript
+// Define workflows
+const app = new App(connection, {
+  flows: {
+    workflows: {
+      sendWelcomeEmail: {
+        trigger: "user:created",
+        actions: [
+          {
+            type: "email",
+            to: "{{ user.email }}",
+            subject: "Welcome!",
+            body: "Thanks for joining."
+          }
+        ]
+      }
+    }
+  }
+});
+```
+
+**Features:**
+
+- Event-based triggers
+- Conditional logic
+- Multi-step workflows
+- Template variables
+- Built-in actions (email, HTTP, database)
+
+## Module Lifecycle
+
+Modules go through several lifecycle phases:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Created
+    Created --> Building: build()
+    Building --> Built: setBuilt()
+    Built --> Updated: config.update()
+    Updated --> Rebuilding: rebuild
+    Rebuilding --> Built
+    Built --> [*]
+```
+
+### 1. Creation
+
+Modules are instantiated with initial configuration:
+
+```typescript
+const module = new AppServer(initialConfig, context);
+```
+
+### 2. Building
+
+The `build()` method initializes the module:
+
+```typescript
+class AppServer extends Module {
+  async build() {
+    // Register routes
+    this.ctx.server.use('*', cors(this.config.cors));
+    
+    // Register permissions
+    this.ctx.guard.registerPermissions(permissions);
+    
+    // Initialize services
+    await this.setupServices();
+    
+    this.setBuilt();
+  }
+}
+```
+
+### 3. Built State
+
+After building, the module is ready to handle requests:
+
+```typescript
+if (module.isBuilt()) {
+  // Module is ready
+  const config = module.config;
+}
+```
+
+### 4. Configuration Updates
+
+In database mode, configuration can be updated at runtime:
+
+```typescript
+// Update triggers rebuild
+await module.schema().patch({ /* new config */ });
+
+// Listener is notified
+module.setListener(async (newConfig) => {
+  console.log('Config updated:', newConfig);
+});
+```
+
+Source: `app/src/modules/Module.ts:63`
+
+## Module Communication
+
+Modules can interact through several mechanisms:
+
+### 1. Shared Context
+
+All modules access the same `ModuleBuildContext`:
+
+```typescript
+class MyModule extends Module {
+  async build() {
+    // Access EntityManager from Data module
+    const em = this.ctx.em;
+    
+    // Access Guard from Auth module
+    const guard = this.ctx.guard;
+    
+    // Access HTTP server
+    const server = this.ctx.server;
+  }
+}
+```
+
+### 2. Events
+
+Modules can emit and listen to events:
+
+```typescript
+// Emit custom events
+this.ctx.emgr.emit(new CustomEvent({ data }));
+
+// Listen to events from other modules
+this.ctx.emgr.onEvent('entity:created', async ({ entity }) => {
+  // React to data changes
+});
+```
+
+### 3. Direct Access
+
+Access other modules through the app instance:
+
+```typescript
+const app = new App(connection);
+await app.build();
+
+// Access modules
+const dataModule = app.module.data;
+const authModule = app.module.auth;
+
+// Use module functionality
+const em = dataModule.em;
+const user = await authModule.getCurrentUser(request);
+```
+
+## Creating Custom Modules
+
+You can create custom modules by extending the `Module` class:
+
+```typescript
+import { Module, s } from "bknd";
+import type { ModuleBuildContext } from "bknd";
+
+// Define schema
+const myModuleSchema = s.object({
+  enabled: s.boolean({ default: true }),
+  apiKey: s.string({ secret: true })
+});
+
+type MyModuleConfig = s.Static<typeof myModuleSchema>;
+
+class MyModule extends Module<MyModuleConfig> {
+  getSchema() {
+    return myModuleSchema;
+  }
+  
+  async build() {
+    if (!this.config.enabled) {
+      this.setBuilt();
+      return;
+    }
+    
+    // Register routes
+    this.ctx.server.get('/api/my-module', (c) => {
+      return c.json({ status: 'ok' });
+    });
+    
+    // Register entities
+    this.ctx.em.addEntity(myEntity);
+    
+    // Listen to events
+    this.ctx.emgr.onEvent('app-built', () => {
+      console.log('App is ready!');
+    });
+    
+    this.setBuilt();
+  }
+}
+```
+
+### Registering Custom Modules
+
+Custom modules are typically added via plugins:
+
+```typescript
+import type { AppPlugin } from "bknd";
+
+const myModulePlugin: AppPlugin = (app) => ({
+  name: "my-module",
+  
+  async onBuilt() {
+    // Module is available after build
+    const myModule = new MyModule(config, app.modules.ctx());
+    await myModule.build();
+  }
+});
+
+const app = new App(connection, config, {
+  plugins: [myModulePlugin]
+});
+```
+
+## Module Manager
+
+The `ModuleManager` orchestrates all modules:
+
+```typescript
+class ModuleManager {
+  async build(): Promise<void>;
+  get<K extends keyof Modules>(key: K): Modules[K];
+  ctx(): ModuleBuildContext;
+  configs(): ModuleConfigs;
+  toJSON(): object;
+}
+```
+
+**Responsibilities:**
+
+- Creates and initializes all modules
+- Builds shared context
+- Handles configuration updates
+- Manages module lifecycle
+- Coordinates rebuild operations
+
+Source: `app/src/modules/ModuleManager.ts:113`
+
+## Best Practices
+
+### 1. Keep Modules Focused
+
+Each module should have a single, well-defined responsibility:
+
+```typescript
+// Good: Focused module
+class NotificationModule extends Module {
+  // Only handles notifications
+}
+
+// Bad: Too many responsibilities
+class EverythingModule extends Module {
+  // Handles auth, data, media, emails, etc.
+}
+```
+
+### 2. Use Schema Validation
+
+Define strict schemas for type safety and runtime validation:
+
+```typescript
+const schema = s.strictObject({
+  apiKey: s.string({ minLength: 32 }),
+  enabled: s.boolean({ default: true }),
+  retries: s.number({ min: 0, max: 5, default: 3 })
+});
+```
+
+### 3. Handle Errors Gracefully
+
+Modules should handle errors and provide useful feedback:
+
+```typescript
+async build() {
+  try {
+    await this.initializeService();
+  } catch (error) {
+    this.ctx.logger.error('Failed to initialize:', error);
+    // Either throw or provide degraded functionality
+  }
+  this.setBuilt();
+}
+```
+
+### 4. Clean Up Resources
+
+If your module holds resources, provide cleanup:
+
+```typescript
+class MyModule extends Module {
+  private connection?: Connection;
+  
+  async build() {
+    this.connection = await createConnection();
+    this.setBuilt();
+  }
+  
+  async cleanup() {
+    await this.connection?.close();
+  }
+}
+```
+
+### 5. Document Configuration
+
+Use schema descriptions to document options:
+
+```typescript
+const schema = s.object({
+  maxConnections: s.number({
+    default: 10,
+    min: 1,
+    max: 100,
+    description: "Maximum number of concurrent connections"
+  })
+});
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Architecture" icon="sitemap" href="/concepts/architecture">
+    Understand the overall system design
+  </Card>
+  
+  <Card title="Adapters" icon="plug" href="/concepts/adapters">
+    Learn about platform adapters
+  </Card>
+  
+  <Card title="Data Module" icon="database" href="/api/data">
+    Deep dive into the Data module
+  </Card>
+  
+  <Card title="Auth Module" icon="lock" href="/api/auth">
+    Explore authentication features
+  </Card>
+</CardGroup>

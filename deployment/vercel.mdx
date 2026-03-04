@@ -1,0 +1,413 @@
+---
+title: Vercel Deployment
+description: Deploy Bknd on Vercel with Next.js or other supported frameworks
+---
+
+## Overview
+
+Vercel provides seamless deployment for Bknd applications, especially when using Next.js. This guide covers deployment strategies, database configuration, and best practices for production.
+
+## Next.js Deployment
+
+### Prerequisites
+
+- Vercel account
+- Next.js 15+ project
+- Git repository (GitHub, GitLab, or Bitbucket)
+
+### Project Setup
+
+### 1. Install Dependencies
+
+```bash
+npm install bknd next react react-dom
+```
+
+### 2. Configure Bknd
+
+Create `bknd.config.ts` in your project root:
+
+```typescript
+import type { NextjsBkndConfig } from "bknd/adapter/nextjs";
+import { entity, text, boolean, em } from "bknd";
+
+const schema = em({
+  todos: entity("todos", {
+    title: text(),
+    done: boolean(),
+  }),
+});
+
+export default {
+  app: (env) => ({
+    connection: {
+      url: env.DB_URL ?? "file:data.db",
+      authToken: env.DB_TOKEN,
+    },
+  }),
+  config: {
+    data: schema.toJSON(),
+    auth: {
+      enabled: true,
+      jwt: {
+        issuer: "my-nextjs-app",
+        secret: process.env.JWT_SECRET,
+      },
+    },
+  },
+} as const satisfies NextjsBkndConfig;
+```
+
+### 3. Create API Route
+
+Create `src/app/api/[[...bknd]]/route.ts`:
+
+```typescript
+import config from "@/bknd.config";
+import { serve } from "bknd/adapter/nextjs";
+
+const handler = serve({
+  ...config,
+  basePath: "/api",
+});
+
+export { handler as GET, handler as POST, handler as PUT, handler as DELETE, handler as PATCH };
+```
+
+### 4. Optional: Admin UI
+
+Create `src/app/admin/[[...admin]]/page.tsx`:
+
+```typescript
+import { AdminPage } from "bknd/adapter/nextjs/admin";
+
+export default AdminPage;
+```
+
+### 5. Deploy to Vercel
+
+#### Via CLI
+
+```bash
+# Install Vercel CLI
+npm install -g vercel
+
+# Deploy
+vercel
+```
+
+#### Via Git Integration
+
+1. Push your code to GitHub/GitLab/Bitbucket
+2. Import project in Vercel dashboard
+3. Configure environment variables (see below)
+4. Deploy
+
+## Database Configuration
+
+### Important: File System Limitations
+
+Vercel's serverless functions have read-only file systems. You **cannot** use `file:data.db` in production. Use a remote database instead.
+
+### Recommended: Turso (LibSQL)
+
+Turso provides a SQLite-compatible database perfect for Vercel deployments.
+
+**Setup:**
+
+```bash
+# Install Turso CLI
+curl -sSfL https://get.tur.so/install.sh | bash
+
+# Login
+turso auth login
+
+# Create database
+turso db create my-bknd-db
+
+# Get connection details
+turso db show my-bknd-db
+```
+
+**Configure environment variables in Vercel:**
+
+```bash
+DB_URL=libsql://your-database.turso.io
+DB_TOKEN=your-auth-token
+JWT_SECRET=your-secure-random-string
+```
+
+### Alternative: PostgreSQL
+
+Use Vercel Postgres, Neon, Supabase, or any PostgreSQL provider:
+
+```typescript
+// bknd.config.ts
+export default {
+  app: (env) => ({
+    connection: {
+      url: env.DATABASE_URL,
+    },
+  }),
+  // ... rest of config
+} as const satisfies NextjsBkndConfig;
+```
+
+See [PostgreSQL integration](/data/databases) for detailed setup.
+
+## Environment Variables
+
+### Required Variables
+
+Configure these in Vercel dashboard (Settings > Environment Variables):
+
+```bash
+# Database
+DB_URL=libsql://your-database.turso.io
+DB_TOKEN=your-turso-auth-token
+
+# Authentication
+JWT_SECRET=your-secure-random-string-min-32-chars
+```
+
+### Optional Variables
+
+```bash
+# Custom configuration
+NODE_ENV=production
+NEXT_PUBLIC_API_URL=https://your-app.vercel.app/api
+```
+
+### Setting Variables
+
+**Via CLI:**
+
+```bash
+vercel env add DB_URL
+vercel env add DB_TOKEN
+vercel env add JWT_SECRET
+```
+
+**Via Dashboard:**
+1. Navigate to your project
+2. Settings > Environment Variables
+3. Add each variable for Production, Preview, and Development
+
+## Media Storage
+
+### Important: No Local File Storage
+
+Do **not** use the local file adapter on Vercel. Use cloud storage instead.
+
+### Option 1: Vercel Blob
+
+```bash
+npm install @vercel/blob
+```
+
+```typescript
+import { put } from '@vercel/blob';
+
+// Configure in bknd.config.ts
+export default {
+  config: {
+    media: {
+      enabled: true,
+      adapter: {
+        type: "vercel-blob",
+      },
+    },
+  },
+} as const satisfies NextjsBkndConfig;
+```
+
+### Option 2: Cloudflare R2
+
+Use Cloudflare R2 with S3-compatible API:
+
+```typescript
+export default {
+  config: {
+    media: {
+      enabled: true,
+      adapter: {
+        type: "s3",
+        config: {
+          endpoint: process.env.R2_ENDPOINT,
+          accessKeyId: process.env.R2_ACCESS_KEY_ID,
+          secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+          bucket: process.env.R2_BUCKET_NAME,
+        },
+      },
+    },
+  },
+} as const satisfies NextjsBkndConfig;
+```
+
+### Option 3: AWS S3
+
+Similar to R2, configure S3 credentials in environment variables.
+
+## Build Configuration
+
+### next.config.ts
+
+Ensure your Next.js config is optimized:
+
+```typescript
+import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {
+  // Recommended settings
+  reactStrictMode: true,
+  
+  // Optional: Custom headers for API routes
+  async headers() {
+    return [
+      {
+        source: "/api/:path*",
+        headers: [
+          { key: "Access-Control-Allow-Origin", value: "*" },
+          { key: "Access-Control-Allow-Methods", value: "GET,POST,PUT,DELETE,OPTIONS" },
+        ],
+      },
+    ];
+  },
+};
+
+export default nextConfig;
+```
+
+### package.json Scripts
+
+```json
+{
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  }
+}
+```
+
+Vercel automatically runs `npm run build` during deployment.
+
+## Development Workflow
+
+### Local Development
+
+```bash
+# Install dependencies
+npm install
+
+# Run development server
+npm run dev
+```
+
+Access your app at `http://localhost:3000`.
+
+### Local Database
+
+For local development, use a local SQLite file:
+
+```typescript
+// bknd.config.ts
+export default {
+  app: (env) => ({
+    connection: {
+      // Falls back to local file in development
+      url: env.DB_URL ?? "file:data.db",
+      authToken: env.DB_TOKEN,
+    },
+  }),
+} as const satisfies NextjsBkndConfig;
+```
+
+### Preview Deployments
+
+Vercel automatically creates preview deployments for pull requests. Each preview gets its own URL.
+
+**Tip:** Use different database instances for production and preview environments.
+
+## Production Checklist
+
+- [ ] Database configured (Turso, PostgreSQL, etc.)
+- [ ] Environment variables set in Vercel
+- [ ] JWT secret is secure and random (min 32 characters)
+- [ ] Media storage configured (Vercel Blob, R2, S3)
+- [ ] **Not** using local file storage or SQLite files
+- [ ] API routes accessible at `/api`
+- [ ] Authentication flows tested
+- [ ] CORS headers configured if needed
+- [ ] Custom domain configured (optional)
+
+## Monitoring and Logs
+
+### View Logs
+
+**Via Dashboard:**
+1. Navigate to your project
+2. Deployments > Select deployment
+3. View function logs
+
+**Via CLI:**
+
+```bash
+vercel logs [deployment-url]
+```
+
+### Analytics
+
+Enable Vercel Analytics for monitoring:
+
+```bash
+npm install @vercel/analytics
+```
+
+```typescript
+// app/layout.tsx
+import { Analytics } from '@vercel/analytics/react';
+
+export default function RootLayout({ children }) {
+  return (
+    <html>
+      <body>
+        {children}
+        <Analytics />
+      </body>
+    </html>
+  );
+}
+```
+
+## Troubleshooting
+
+### Build Failures
+
+- Check build logs in Vercel dashboard
+- Ensure all dependencies are in `package.json`
+- Verify environment variables are set
+
+### Database Connection Issues
+
+- Verify `DB_URL` and `DB_TOKEN` are correct
+- Ensure database is accessible from Vercel's regions
+- Check Turso/database provider status
+
+### API Routes Not Working
+
+- Verify route file is at `app/api/[[...bknd]]/route.ts`
+- Check `basePath` matches your route structure
+- Review function logs for errors
+
+## Example Project
+
+Check out the [Next.js example](https://github.com/bknd/bknd/tree/main/examples/nextjs) for a complete implementation.
+
+## Next Steps
+
+- Configure [authentication](/auth/overview)
+- Set up [media uploads](/media/overview)
+- Learn about [database schemas](/concepts/architecture)
+- Explore [other frameworks](/frameworks/astro) (Astro, SvelteKit, etc.)

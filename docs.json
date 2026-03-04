@@ -1,122 +1,184 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "Bknd",
+  "theme": "palm",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#1bc8b8",
+    "light": "#0c6454",
+    "dark": "#1bc8b8"
   },
-  "favicon": "/favicon.svg",
+  "favicon": "/favicon.png",
+  "logo": {
+    "light": "/logo.png",
+    "dark": "/logo.png"
+  },
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/bknd-io/bknd"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/bknd-io/bknd"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
+              "introduction",
               "quickstart",
-              "development"
+              "installation"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Core Concepts",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "concepts/architecture",
+              "concepts/modules",
+              "concepts/adapters",
+              "concepts/web-standards"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Data",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "data/overview",
+              "data/entities",
+              "data/queries",
+              "data/relations",
+              "data/migrations",
+              "data/databases"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Authentication",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "auth/overview",
+              "auth/strategies",
+              "auth/permissions",
+              "auth/user-management"
+            ]
+          },
+          {
+            "group": "Media",
+            "pages": [
+              "media/overview",
+              "media/storage-adapters",
+              "media/file-uploads"
+            ]
+          },
+          {
+            "group": "Workflows",
+            "pages": [
+              "flows/overview",
+              "flows/tasks",
+              "flows/automation"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/standalone",
+              "deployment/cloudflare",
+              "deployment/vercel",
+              "deployment/aws",
+              "deployment/docker"
+            ]
+          },
+          {
+            "group": "Frameworks",
+            "pages": [
+              "frameworks/nextjs",
+              "frameworks/react-router",
+              "frameworks/astro",
+              "frameworks/sveltekit",
+              "frameworks/vite"
+            ]
+          },
+          {
+            "group": "Admin UI",
+            "pages": [
+              "ui/overview",
+              "ui/components",
+              "ui/integration"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "API Reference",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Core API",
             "pages": [
-              "api-reference/introduction"
+              "api/app",
+              "api/config",
+              "api/events"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Data API",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "api/data/repository",
+              "api/data/entity-manager",
+              "api/data/schema-manager",
+              "api/data/connections"
+            ]
+          },
+          {
+            "group": "Auth API",
+            "pages": [
+              "api/auth/authenticator",
+              "api/auth/strategies",
+              "api/auth/permissions"
+            ]
+          },
+          {
+            "group": "Media API",
+            "pages": [
+              "api/media/storage",
+              "api/media/adapters"
+            ]
+          },
+          {
+            "group": "Client SDK",
+            "pages": [
+              "api/client/overview",
+              "api/client/data-client",
+              "api/client/react-hooks"
+            ]
+          },
+          {
+            "group": "React Elements",
+            "pages": [
+              "api/elements/auth-components",
+              "api/elements/media-components"
+            ]
+          },
+          {
+            "group": "CLI",
+            "pages": [
+              "api/cli/commands",
+              "api/cli/run",
+              "api/cli/create",
+              "api/cli/schema"
+            ]
+          },
+          {
+            "group": "REST API",
+            "pages": [
+              "api/rest/overview",
+              "api/rest/endpoints"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

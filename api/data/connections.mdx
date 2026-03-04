@@ -1,0 +1,542 @@
+---
+title: "Connections"
+description: "API reference for database connection classes - SQLite, PostgreSQL, and custom adapters"
+---
+
+## Overview
+
+Bknd supports multiple database adapters through the `Connection` class hierarchy. Each database type has its own connection class that handles dialect-specific operations.
+
+## Base Connection Class
+
+All connection classes extend the base `Connection` class.
+
+### Constructor
+
+```typescript
+abstract class Connection<Client = unknown> {
+  constructor(
+    kysely: Kysely<any>,
+    fn?: Partial<DbFunctions>,
+    plugins?: KyselyPlugin[]
+  )
+}
+```
+
+<ParamField path="kysely" type="Kysely<any>" required>
+  The Kysely query builder instance
+</ParamField>
+
+<ParamField path="fn" type="Partial<DbFunctions>">
+  Database-specific helper functions (jsonObjectFrom, jsonArrayFrom, etc.)
+</ParamField>
+
+<ParamField path="plugins" type="KyselyPlugin[]">
+  Array of Kysely plugins to apply
+</ParamField>
+
+### Properties
+
+#### kysely
+
+```typescript
+kysely: Kysely<DB>
+```
+
+The Kysely query builder instance for direct database access.
+
+**Example:**
+
+```typescript
+const result = await ctx.data.connection.kysely
+  .selectFrom("users")
+  .selectAll()
+  .execute();
+```
+
+#### client
+
+```typescript
+client: Client
+```
+
+The underlying database client (varies by connection type).
+
+#### name
+
+```typescript
+name: string
+```
+
+The connection type name ("sqlite", "postgres", etc.).
+
+### Methods
+
+#### init
+
+Initialize the connection.
+
+```typescript
+async init(): Promise<void>
+```
+
+**Example:**
+
+```typescript
+await ctx.data.connection.init();
+```
+
+#### ping
+
+Test the database connection.
+
+```typescript
+async ping(): Promise<boolean>
+```
+
+<ResponseField name="return" type="boolean">
+  True if the connection is alive
+</ResponseField>
+
+**Example:**
+
+```typescript
+const isAlive = await ctx.data.connection.ping();
+if (!isAlive) {
+  console.error("Database connection failed");
+}
+```
+
+#### executeQuery
+
+Execute a single query.
+
+```typescript
+async executeQuery<O extends ConnQuery>(
+  qb: O
+): Promise<ConnQueryResult<O>>
+```
+
+<ParamField path="qb" type="CompiledQuery | Compilable" required>
+  The query to execute
+</ParamField>
+
+<ResponseField name="return" type="QueryResult">
+  Query result with rows and metadata
+</ResponseField>
+
+**Example:**
+
+```typescript
+const qb = ctx.data.connection.kysely
+  .selectFrom("users")
+  .selectAll();
+
+const result = await ctx.data.connection.executeQuery(qb);
+console.log(result.rows);
+```
+
+#### executeQueries
+
+Execute multiple queries (with transaction support on PostgreSQL).
+
+```typescript
+async executeQueries<O extends ConnQuery[]>(
+  ...qbs: O
+): Promise<ConnQueryResults<O>>
+```
+
+<ParamField path="qbs" type="ConnQuery[]" required>
+  Array of queries to execute
+</ParamField>
+
+<ResponseField name="return" type="QueryResult[]">
+  Array of query results
+</ResponseField>
+
+**Example:**
+
+```typescript
+const [users, posts] = await ctx.data.connection.executeQueries(
+  ctx.data.connection.kysely.selectFrom("users").selectAll(),
+  ctx.data.connection.kysely.selectFrom("posts").selectAll()
+);
+```
+
+#### getFieldSchema
+
+Generate schema definition for a field.
+
+```typescript
+abstract getFieldSchema(
+  spec: FieldSpec,
+  strict?: boolean
+): SchemaResponse
+```
+
+<ParamField path="spec" type="FieldSpec" required>
+  Field specification with type, name, and options
+</ParamField>
+
+<ParamField path="strict" type="boolean">
+  Enable strict validation
+</ParamField>
+
+<ResponseField name="return" type="SchemaResponse">
+  Tuple of [name, dataType, columnBuilder]
+</ResponseField>
+
+#### toDriver / fromDriver
+
+Transform values between application and database formats.
+
+```typescript
+toDriver(value: unknown, field: Field): unknown
+fromDriver(value: any, field: Field): unknown
+```
+
+**Example:**
+
+```typescript
+// SQLite stores booleans as 0/1
+const dbValue = connection.toDriver(true, booleanField); // 1
+const appValue = connection.fromDriver(1, booleanField); // true
+```
+
+#### supports
+
+Check if a feature is supported.
+
+```typescript
+supports(feature: "batching" | "softscans"): boolean
+```
+
+<ParamField path="feature" type="string" required>
+  Feature to check:
+  - `"batching"` - Transaction support for multiple queries
+  - `"softscans"` - Soft delete support
+</ParamField>
+
+<ResponseField name="return" type="boolean">
+  True if the feature is supported
+</ResponseField>
+
+**Example:**
+
+```typescript
+if (ctx.data.connection.supports("batching")) {
+  // Use transaction
+} else {
+  // Execute queries individually
+}
+```
+
+#### close
+
+Close the database connection.
+
+```typescript
+async close(): Promise<void>
+```
+
+**Example:**
+
+```typescript
+await ctx.data.connection.close();
+```
+
+## SQLite Connection
+
+Base class for SQLite connections.
+
+### Constructor
+
+```typescript
+class SqliteConnection<Client> extends Connection<Client> {
+  constructor(config: SqliteConnectionConfig)
+}
+```
+
+<ParamField path="config" type="SqliteConnectionConfig" required>
+  Configuration object:
+  - `dialect: Constructor<Dialect>` - Kysely dialect constructor
+  - `dialectArgs?: any[]` - Arguments for dialect constructor
+  - `kysely?: Kysely<any>` - Existing Kysely instance
+  - `excludeTables?: string[]` - Tables to exclude from introspection
+  - `additionalPlugins?: KyselyPlugin[]` - Additional plugins
+  - `customFn?: Partial<DbFunctions>` - Custom functions
+</ParamField>
+
+### Features
+
+- **Batching**: Not supported (queries run individually)
+- **Softscans**: Supported
+- **Plugins**: `ParseJSONResultsPlugin` included by default
+
+### Example: Better SQLite
+
+```typescript
+import { SqliteConnection } from "bknd/data/connection";
+import { SqliteDialect } from "kysely";
+import Database from "better-sqlite3";
+
+const connection = new SqliteConnection({
+  dialect: SqliteDialect,
+  dialectArgs: [{
+    database: new Database("./data.db"),
+  }],
+});
+```
+
+### Example: LibSQL (Turso)
+
+```typescript
+import { LibsqlConnection } from "bknd/data/connection/sqlite/libsql";
+
+const connection = new LibsqlConnection({
+  url: "libsql://your-db.turso.io",
+  authToken: "your-auth-token",
+});
+```
+
+### Example: SQLite Local
+
+```typescript
+import { SqliteLocalConnection } from "bknd/data/connection/sqlite";
+
+const connection = new SqliteLocalConnection({
+  path: "./data.db",
+});
+```
+
+## PostgreSQL Connection
+
+Base class for PostgreSQL connections.
+
+### Constructor
+
+```typescript
+class PostgresConnection<Client> extends Connection<Client> {
+  constructor(
+    kysely: Kysely<any>,
+    fn?: Partial<DbFunctions>,
+    plugins?: KyselyPlugin[]
+  )
+}
+```
+
+### Features
+
+- **Batching**: Supported (uses transactions)
+- **Softscans**: Supported
+- **Plugins**: `ParseJSONResultsPlugin` included by default
+
+### Example: node-postgres (pg)
+
+```typescript
+import { PgPostgresConnection } from "bknd/data/connection/postgres";
+import { Pool } from "pg";
+
+const connection = new PgPostgresConnection({
+  pool: new Pool({
+    host: "localhost",
+    port: 5432,
+    database: "mydb",
+    user: "postgres",
+    password: "password",
+  }),
+});
+```
+
+### Example: postgres.js
+
+```typescript
+import { PostgresJsConnection } from "bknd/data/connection/postgres";
+import postgres from "postgres";
+
+const connection = new PostgresJsConnection({
+  sql: postgres({
+    host: "localhost",
+    port: 5432,
+    database: "mydb",
+    user: "postgres",
+    password: "password",
+  }),
+});
+```
+
+## Type Definitions
+
+### FieldSpec
+
+```typescript
+type FieldSpec = {
+  type: "text" | "integer" | "real" | "blob" | "date" | 
+        "datetime" | "timestamp" | "boolean" | "json";
+  name: string;
+  nullable?: boolean;
+  dflt?: any;
+  unique?: boolean;
+  primary?: boolean;
+  references?: string;
+  onDelete?: "cascade" | "set null" | "restrict" | "no action";
+  onUpdate?: "cascade" | "set null" | "restrict" | "no action";
+};
+```
+
+### DbFunctions
+
+```typescript
+type DbFunctions = {
+  jsonObjectFrom: typeof jsonObjectFrom;
+  jsonArrayFrom: typeof jsonArrayFrom;
+  jsonBuildObject: typeof jsonBuildObject;
+};
+```
+
+### Features
+
+```typescript
+type Features = {
+  batching: boolean;   // Transaction support
+  softscans: boolean;  // Soft delete support
+};
+```
+
+## Creating Custom Connections
+
+Extend the `Connection` class to create custom database adapters:
+
+```typescript
+import { Connection, type FieldSpec, type SchemaResponse } from "bknd/data";
+import { Kysely } from "kysely";
+
+class MyCustomConnection extends Connection {
+  override name = "mycustom";
+  
+  constructor(config: MyConfig) {
+    const kysely = new Kysely({
+      dialect: new MyDialect(config),
+    });
+    
+    super(kysely, {
+      jsonObjectFrom: myJsonObjectFrom,
+      jsonArrayFrom: myJsonArrayFrom,
+      jsonBuildObject: myJsonBuildObject,
+    });
+  }
+  
+  override getFieldSchema(spec: FieldSpec): SchemaResponse {
+    this.validateFieldSpecType(spec.type);
+    
+    return [
+      spec.name,
+      spec.type,
+      (col) => {
+        if (spec.primary) return col.primaryKey();
+        if (spec.references) return col.references(spec.references);
+        return col;
+      },
+    ];
+  }
+  
+  override toDriver(value: unknown, field: Field): unknown {
+    // Transform value for database
+    return value;
+  }
+  
+  override fromDriver(value: any, field: Field): unknown {
+    // Transform value from database
+    return value;
+  }
+}
+```
+
+## Static Methods
+
+### isConnection
+
+Check if an object is a Connection instance.
+
+```typescript
+static isConnection(conn: unknown): conn is Connection
+```
+
+<ParamField path="conn" type="unknown" required>
+  Object to check
+</ParamField>
+
+<ResponseField name="return" type="boolean">
+  True if the object is a Connection
+</ResponseField>
+
+**Example:**
+
+```typescript
+if (Connection.isConnection(someObject)) {
+  await someObject.ping();
+}
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Reuse connection instances">
+    Create one connection and reuse it:
+    
+    ```typescript
+    // ✅ Good - single instance
+    const connection = new SqliteLocalConnection({ path: "./data.db" });
+    const em = new EntityManager(entities, connection);
+    
+    // ❌ Avoid - creating multiple connections
+    const em1 = new EntityManager(entities, new SqliteLocalConnection(...));
+    const em2 = new EntityManager(entities, new SqliteLocalConnection(...));
+    ```
+  </Accordion>
+  
+  <Accordion title="Close connections on shutdown">
+    Always close connections when shutting down:
+    
+    ```typescript
+    process.on("SIGTERM", async () => {
+      await ctx.data.connection.close();
+      process.exit(0);
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Use batching when available">
+    Check feature support before batching:
+    
+    ```typescript
+    if (connection.supports("batching")) {
+      const results = await connection.executeQueries(query1, query2);
+    } else {
+      const result1 = await connection.executeQuery(query1);
+      const result2 = await connection.executeQuery(query2);
+    }
+    ```
+  </Accordion>
+  
+  <Accordion title="Handle connection errors">
+    Always handle connection failures:
+    
+    ```typescript
+    try {
+      await connection.init();
+      const isAlive = await connection.ping();
+      if (!isAlive) throw new Error("Connection failed");
+    } catch (error) {
+      console.error("Database connection error:", error);
+      // Fallback or retry logic
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## See Also
+
+- [EntityManager](/api/data/entity-manager) - Entity management
+- [SchemaManager](/api/data/schema-manager) - Schema operations
+- [Databases Guide](/data/databases) - Supported databases

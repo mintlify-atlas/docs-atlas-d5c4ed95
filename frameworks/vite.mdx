@@ -1,0 +1,293 @@
+---
+title: Vite Integration
+description: Integrate Bknd with Vite for modern web development
+---
+
+Bknd provides first-class support for Vite, enabling seamless development with hot module replacement and optimized builds.
+
+## Installation
+
+Install the required dependencies:
+
+```bash
+npm install bknd
+```
+
+## Vite Configuration
+
+Configure Bknd in your `vite.config.ts`:
+
+```typescript vite.config.ts
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tsconfigPaths from "vite-tsconfig-paths";
+import sqlocal from "sqlocal/vite";
+
+export default defineConfig({
+  optimizeDeps: {
+    exclude: ["sqlocal"],
+  },
+  resolve: {
+    dedupe: ["react", "react-dom"],
+  },
+  plugins: [sqlocal(), react(), tsconfigPaths()],
+});
+```
+
+<Note>
+  The `sqlocal` plugin enables SQLite to run directly in the browser using WebAssembly.
+</Note>
+
+## Bknd Configuration
+
+Create a Bknd configuration for Vite:
+
+```typescript bknd.config.ts
+import type { ViteBkndConfig } from "bknd/adapter/vite";
+import { registerLocalMediaAdapter } from "bknd/adapter/node";
+import { boolean, em, entity, text } from "bknd";
+import { secureRandomString } from "bknd/utils";
+
+const local = registerLocalMediaAdapter();
+
+const schema = em({
+  todos: entity("todos", {
+    title: text(),
+    done: boolean(),
+  }),
+});
+
+type Database = (typeof schema)["DB"];
+declare module "bknd" {
+  interface DB extends Database {}
+}
+
+export default {
+  connection: {
+    url: "file:data.db",
+  },
+  config: {
+    data: schema.toJSON(),
+    auth: {
+      enabled: true,
+      jwt: {
+        issuer: "bknd-vite-example",
+        secret: secureRandomString(64),
+      },
+    },
+    media: {
+      enabled: true,
+      adapter: local({
+        path: "./public/uploads",
+      }),
+    },
+  },
+  adminOptions: {
+    forceDev: {
+      mainPath: "/src/main.tsx",
+    },
+  },
+  options: {
+    seed: async (ctx) => {
+      await ctx.em.mutator("todos").insertMany([
+        { title: "Learn bknd", done: true },
+        { title: "Build something cool", done: false },
+      ]);
+
+      await ctx.app.module.auth.createUser({
+        email: "test@bknd.io",
+        password: "12345678",
+      });
+    },
+  },
+} as const satisfies ViteBkndConfig;
+```
+
+## Development Server
+
+Bknd provides a Vite dev server integration with HMR support:
+
+```typescript server.ts
+import { serve as honoServe } from "@hono/node-server";
+import { serve, devServer } from "bknd/adapter/vite";
+import config from "./bknd.config";
+
+const app = serve(config).fetch;
+const server = honoServe({ fetch: app, port: 3000 });
+
+if (import.meta.env.DEV) {
+  // Add Vite dev server middleware for HMR
+  devServer({
+    entry: "src/main.tsx",
+  });
+}
+
+console.log("Server running on http://localhost:3000");
+```
+
+## Client-Side Setup
+
+Create your main application entry:
+
+```typescript src/main.tsx
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/api/client/overview";
+import App from "./App";
+import "./styles.css";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
+```
+
+## Using Bknd in React Components
+
+Access Bknd through the browser client:
+
+```typescript src/App.tsx
+import { useEffect, useState } from "react";
+import { createBrowserClient } from "bknd/api/client/overview";
+
+const client = createBrowserClient();
+
+function App() {
+  const [todos, setTodos] = useState([]);
+
+  useEffect(() => {
+    client.data.entity("todos").findMany()
+      .then(setTodos)
+      .catch(console.error);
+  }, []);
+
+  return (
+    <div>
+      <h1>Todos</h1>
+      {todos.map((todo) => (
+        <div key={todo.id}>
+          {todo.title} - {todo.done ? "✓" : "○"}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default App;
+```
+
+## Admin UI Integration
+
+Integrate the admin UI in your React application:
+
+```typescript src/routes/admin.tsx
+import { lazy, Suspense } from "react";
+import "bknd/dist/styles.css";
+
+const Admin = lazy(() => import("bknd/ui").then((mod) => ({ default: mod.Admin })));
+
+export default function AdminPage() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <Admin 
+        config={{ 
+          basepath: "/admin",
+          logo_return_path: "/"
+        }} 
+      />
+    </Suspense>
+  );
+}
+```
+
+## Static Assets
+
+Configure static asset serving:
+
+```typescript
+import { serveStatic } from "@hono/node-server/serve-static";
+
+const config = {
+  serveStatic: [
+    "/assets/*",
+    serveStatic({ root: "./dist" }),
+  ],
+  distPath: "./dist",
+};
+```
+
+## Production Build
+
+Build your application for production:
+
+```bash
+npm run build
+```
+
+Then serve the built files:
+
+```typescript
+import { serve } from "@hono/node-server";
+import { serve as bkndServe } from "bknd/adapter/vite";
+import config from "./bknd.config";
+
+const app = bkndServe(config);
+serve({ fetch: app.fetch, port: 3000 });
+```
+
+## TypeScript Support
+
+Ensure your `tsconfig.json` includes:
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["vite/api/client/overview"]
+  }
+}
+```
+
+## Environment Variables
+
+Vite exposes environment variables through `import.meta.env`:
+
+```typescript
+const dbUrl = import.meta.env.VITE_DB_URL ?? "file:data.db";
+```
+
+## Hot Module Replacement
+
+Bknd's Vite adapter supports HMR out of the box:
+
+```typescript
+if (import.meta.hot) {
+  import.meta.hot.accept(() => {
+    console.log("Module updated");
+  });
+}
+```
+
+## Example Project
+
+Check out the complete example in the repository:
+- [React + Vite Example](https://github.com/bknd/bknd/tree/main/examples/react)
+
+## Framework Support
+
+The Vite adapter works with any Vite-compatible framework:
+- React
+- Vue
+- Svelte (use the SvelteKit adapter for full SvelteKit support)
+- Preact
+- Solid
+- Lit
+
+## Related Resources
+
+- [Configuration](/api/config)
+- [Client API](/api/client/overview)
+- [Admin UI](/ui/overview)
+- [Browser Support](/concepts/adapters)

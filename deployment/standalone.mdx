@@ -1,0 +1,262 @@
+---
+title: Standalone Deployment
+description: Deploy Bknd as a standalone server using Node.js or Bun
+---
+
+## Overview
+
+Bknd can be deployed as a standalone server using Node.js or Bun. This is the simplest deployment option and works well for development, testing, or production environments where you have full control over the server.
+
+## Node.js Deployment
+
+### Prerequisites
+
+- Node.js 18+ installed
+- npm or yarn package manager
+
+### Setup
+
+1. **Create your server file** (`index.js`):
+
+```javascript
+import { serve } from "bknd/adapter/node";
+
+// Minimal setup - uses in-memory database
+// serve();
+
+// Production setup with configuration
+const config = {
+  connection: {
+    url: "file:data.db",
+  },
+  config: {
+    media: {
+      enabled: true,
+      adapter: {
+        type: "local",
+        config: {
+          path: "./uploads",
+        },
+      },
+    },
+  },
+};
+
+serve(config);
+```
+
+2. **Configure package.json**:
+
+```json
+{
+  "name": "my-bknd-server",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "tsx --watch index.js"
+  },
+  "dependencies": {
+    "bknd": "latest",
+    "@hono/node-server": "^1.13.3"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2"
+  }
+}
+```
+
+3. **Install dependencies**:
+
+```bash
+npm install
+```
+
+4. **Run your server**:
+
+```bash
+# Development mode with hot reload
+npm run dev
+
+# Production mode
+npm start
+```
+
+The server will start on `http://localhost:3000` by default.
+
+## Bun Deployment
+
+### Prerequisites
+
+- Bun runtime installed
+
+### Setup
+
+1. **Create your server file** (`index.ts`):
+
+```typescript
+import { type BunBkndConfig, serve } from "bknd/adapter/bun";
+
+// Minimal setup
+// serve();
+
+// Production configuration
+const config: BunBkndConfig = {
+  connection: {
+    url: "file:data.db",
+  },
+  config: {
+    media: {
+      enabled: true,
+      adapter: {
+        type: "local",
+        config: { path: "./uploads" },
+      },
+    },
+  },
+};
+
+serve(config);
+```
+
+2. **Configure package.json**:
+
+```json
+{
+  "name": "my-bknd-server",
+  "module": "index.ts",
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --hot index.ts",
+    "start": "bun run index.ts"
+  },
+  "dependencies": {
+    "bknd": "latest"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
+```
+
+3. **Install dependencies**:
+
+```bash
+bun install
+```
+
+4. **Run your server**:
+
+```bash
+# Development mode with hot reload
+bun run dev
+
+# Production mode
+bun start
+```
+
+## Environment Variables
+
+For production deployments, use environment variables for sensitive configuration:
+
+```javascript
+import { serve } from "bknd/adapter/node";
+
+const config = {
+  connection: {
+    url: process.env.DB_URL || "file:data.db",
+    authToken: process.env.DB_TOKEN,
+  },
+  config: {
+    auth: {
+      enabled: true,
+      jwt: {
+        secret: process.env.JWT_SECRET,
+        issuer: "my-app",
+      },
+    },
+  },
+};
+
+serve(config);
+```
+
+### Common Environment Variables
+
+- `DB_URL` - Database connection URL (SQLite file path or remote database URL)
+- `DB_TOKEN` - Database authentication token (for remote databases like Turso)
+- `JWT_SECRET` - Secret key for JWT token signing
+- `PORT` - Server port (default: 3000)
+
+## Database Options
+
+### SQLite (Local File)
+
+```javascript
+connection: {
+  url: "file:data.db"
+}
+```
+
+### Turso (Remote)
+
+```javascript
+connection: {
+  url: process.env.TURSO_DATABASE_URL,
+  authToken: process.env.TURSO_AUTH_TOKEN
+}
+```
+
+### PostgreSQL
+
+Refer to the [PostgreSQL integration](/data/databases) for setup instructions.
+
+## Production Considerations
+
+### Process Management
+
+For production deployments, use a process manager like PM2:
+
+```bash
+npm install -g pm2
+pm2 start index.js --name bknd-server
+pm2 save
+pm2 startup
+```
+
+### Reverse Proxy
+
+Configure a reverse proxy (nginx, Caddy) for:
+- SSL/TLS termination
+- Load balancing
+- Static file serving
+
+Example nginx configuration:
+
+```nginx
+server {
+  listen 80;
+  server_name api.yourdomain.com;
+
+  location / {
+    proxy_pass http://localhost:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection 'upgrade';
+    proxy_set_header Host $host;
+    proxy_cache_bypass $http_upgrade;
+  }
+}
+```
+
+### File Uploads
+
+For production, ensure the upload directory is:
+- Writable by the server process
+- Backed up regularly
+- Optionally served by a CDN for better performance
+
+## Next Steps
+
+- Learn about [Docker deployment](/deployment/docker) for containerized environments
+- Explore [cloud deployment options](/deployment/cloudflare) for serverless platforms
+- Review [database options](/data/databases) for scaling

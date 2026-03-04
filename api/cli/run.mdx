@@ -1,0 +1,222 @@
+---
+title: "bknd run"
+description: "Start a Bknd development server"
+---
+
+The `run` command starts a local development server for your Bknd application.
+
+## Usage
+
+```bash
+bknd run [options]
+```
+
+## Options
+
+### Server Configuration
+
+<ParamField path="-p, --port" type="number" default="3000">
+  Port to run the server on. Can also be set via the `PORT` environment variable.
+</ParamField>
+
+<ParamField path="--server" type="string" default="node | bun">
+  Server type to use. Automatically defaults to `bun` if running with Bun, otherwise `node`.
+  
+  **Choices:** `node`, `bun`, `cloudflare`, `deno`
+</ParamField>
+
+<ParamField path="--no-open" type="boolean">
+  Don't open browser window on start. By default, the CLI opens your browser to the server URL.
+</ParamField>
+
+### Database Configuration
+
+These options are mutually exclusive - use only one at a time:
+
+<ParamField path="-c, --config" type="string">
+  Path to configuration file. The CLI will import and use this config to set up your application.
+</ParamField>
+
+<ParamField path="--db-url" type="string">
+  Database URL (any valid SQLite URL). Conflicts with `--config`, `--memory`.
+  
+  Examples:
+  - `file:data.db` - Local file
+  - `:memory:` - In-memory database
+  - `libsql://[HOST]` - Remote Turso database
+</ParamField>
+
+<ParamField path="-m, --memory" type="boolean">
+  Use in-memory database. Conflicts with `--config`, `--db-url`, `--db-token`.
+</ParamField>
+
+## Connection Priority
+
+The `run` command attempts to connect to a database in the following order:
+
+1. **`--db-url` flag** - If provided, uses this connection URL
+2. **`--config` file** - If provided, loads configuration from file
+3. **`--memory` flag** - If provided, uses in-memory database
+4. **Environment variables** - Checks for `TURSO_DB_URL` and `TURSO_DB_TOKEN`
+5. **Fallback** - Uses `file:data.db` as the default local database
+
+## Examples
+
+### Basic Usage
+
+Start server with default settings:
+
+```bash
+bknd run
+```
+
+This will:
+- Use port `3000` (or `PORT` env var)
+- Try to load config from environment
+- Fall back to `file:data.db`
+- Open browser automatically
+
+### Custom Port
+
+```bash
+bknd run --port 8080
+```
+
+Or with environment variable:
+
+```bash
+PORT=8080 bknd run
+```
+
+### In-Memory Database
+
+Perfect for testing without persistence:
+
+```bash
+bknd run --memory
+```
+
+### With Configuration File
+
+```bash
+bknd run --config ./bknd.config.ts
+```
+
+### Custom Database URL
+
+```bash
+bknd run --db-url "file:mydata.db"
+```
+
+### Remote Database (Turso)
+
+```bash
+bknd run --db-url "libsql://my-db.turso.io"
+```
+
+Or using environment variables:
+
+```bash .env
+TURSO_DB_URL=libsql://my-db.turso.io
+TURSO_DB_TOKEN=your-token-here
+```
+
+```bash
+bknd run
+```
+
+### Different Server Platform
+
+```bash
+# Use Bun server
+bknd run --server bun
+
+# Use Node.js server
+bknd run --server node
+
+# Use Deno server
+bknd run --server deno
+```
+
+### Without Browser Open
+
+```bash
+bknd run --no-open
+```
+
+### Combined Options
+
+```bash
+bknd run --port 4000 --memory --no-open --server bun
+```
+
+## Environment Files
+
+The CLI automatically loads environment variables from these files (if they exist):
+
+- `.env`
+- `.dev.vars`
+
+These files are loaded from the current working directory before the server starts.
+
+## Output
+
+When you run the command, you'll see output indicating:
+
+```bash
+Using connection from file:data.db
+```
+
+Or if using a config file:
+
+```bash
+Using config from /path/to/bknd.config.ts
+```
+
+## Common Scenarios
+
+### Local Development
+
+```bash
+bknd run
+```
+
+Simple and uses local `data.db` file.
+
+### Testing Changes
+
+```bash
+bknd run --memory
+```
+
+Quick testing without affecting your local database.
+
+### Production-like Setup
+
+```bash
+bknd run --config ./bknd.config.ts
+```
+
+Use your production configuration locally.
+
+### CI/CD Pipeline
+
+```bash
+bknd run --memory --no-open --port 3001
+```
+
+Non-interactive mode suitable for automated testing.
+
+## Notes
+
+<Note>
+  The `--db-url`, `--config`, and `--memory` options are mutually exclusive. Use only one at a time.
+</Note>
+
+<Warning>
+  Using `--memory` means all data will be lost when the server stops. Only use for testing.
+</Warning>
+
+<Tip>
+  For Turso databases, you can set `TURSO_DB_URL` and `TURSO_DB_TOKEN` in your `.env` file instead of using command-line flags.
+</Tip>

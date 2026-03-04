@@ -1,0 +1,266 @@
+---
+title: Astro Integration
+description: Integrate Bknd with Astro for SSR and static sites
+---
+
+Bknd integrates seamlessly with Astro, supporting both server-side rendering and static site generation.
+
+## Installation
+
+Install the required dependencies:
+
+```bash
+npm install bknd
+```
+
+## Configuration
+
+Create a `bknd.config.ts` file in your project root:
+
+```typescript bknd.config.ts
+import type { AstroBkndConfig } from "bknd/adapter/astro";
+import { registerLocalMediaAdapter } from "bknd/adapter/node";
+import { boolean, em, entity, text } from "bknd";
+import { secureRandomString } from "bknd/utils";
+
+// Register the local media adapter
+const local = registerLocalMediaAdapter();
+
+const schema = em({
+  todos: entity("todos", {
+    title: text(),
+    done: boolean(),
+  }),
+});
+
+// Register your schema for type completion
+type Database = (typeof schema)["DB"];
+declare module "bknd" {
+  interface DB extends Database {}
+}
+
+export default {
+  app: (env) => ({
+    connection: {
+      url: env.DB_URL ?? "file:data.db",
+    },
+  }),
+  config: {
+    data: schema.toJSON(),
+    auth: {
+      enabled: true,
+      jwt: {
+        issuer: "bknd-astro-example",
+        secret: secureRandomString(64),
+      },
+    },
+    media: {
+      enabled: true,
+      adapter: local({
+        path: "./public/uploads",
+      }),
+    },
+  },
+  options: {
+    seed: async (ctx) => {
+      // Create some entries
+      await ctx.em.mutator("todos").insertMany([
+        { title: "Learn bknd", done: true },
+        { title: "Build something cool", done: false },
+      ]);
+
+      // Create a user
+      await ctx.app.module.auth.createUser({
+        email: "test@bknd.io",
+        password: "12345678",
+      });
+    },
+  },
+} as const satisfies AstroBkndConfig;
+```
+
+## Setting Up the API Routes
+
+### 1. Create a helper module
+
+Create `src/bknd.ts` to initialize the Bknd app:
+
+```typescript src/bknd.ts
+import type { AstroGlobal } from "astro";
+import { getApp as getBkndApp } from "bknd/adapter/astro";
+import config from "../bknd.config";
+
+export { config };
+
+export async function getApp() {
+  return await getBkndApp(config);
+}
+
+export async function getApi(
+  astro: AstroGlobal,
+  opts?: { mode: "static" } | { mode?: "dynamic"; verify?: boolean },
+) {
+  const app = await getApp();
+  if (opts?.mode !== "static" && opts?.verify) {
+    const api = app.getApi({ headers: astro.request.headers });
+    await api.verifyAuth();
+    return api;
+  }
+
+  return app.getApi();
+}
+```
+
+### 2. Create the API endpoint
+
+Create `src/pages/api/[...api].ts`:
+
+```typescript src/pages/api/[...api].ts
+import type { APIContext } from "astro";
+import { serve } from "bknd/adapter/astro";
+import { config } from "../../bknd";
+
+export const prerender = false;
+export const ALL = serve<APIContext>(config);
+```
+
+<Note>
+  The `prerender = false` option ensures the API routes are rendered at request time, not build time.
+</Note>
+
+## Using Bknd in Astro Pages
+
+### Server-Side Rendering
+
+Use Bknd data in SSR pages:
+
+```astro src/pages/todos.astro
+---
+import { getApi } from "../bknd";
+
+const api = await getApi(Astro);
+const todos = await api.data.entity("todos").findMany();
+---
+
+<html>
+  <body>
+    <h1>Todos</h1>
+    <ul>
+      {todos.map((todo) => (
+        <li>{todo.title} - {todo.done ? "✓" : "○"}</li>
+      ))}
+    </ul>
+  </body>
+</html>
+```
+
+### Static Site Generation
+
+For static pages, use the `mode: "static"` option:
+
+```astro src/pages/index.astro
+---
+import { getApi } from "../bknd";
+
+export const prerender = true;
+
+const api = await getApi(Astro, { mode: "static" });
+const todos = await api.data.entity("todos").findMany();
+---
+
+<html>
+  <body>
+    <h1>Static Todos</h1>
+    <ul>
+      {todos.map((todo) => (
+        <li>{todo.title}</li>
+      ))}
+    </ul>
+  </body>
+</html>
+```
+
+## Admin UI Integration
+
+To integrate the admin UI, you'll need to set up a dedicated route that handles client-side rendering. Check the example project for a complete implementation.
+
+## Authenticated Requests
+
+Verify authentication in protected pages:
+
+```astro src/pages/protected.astro
+---
+import { getApi } from "../bknd";
+
+const api = await getApi(Astro, { verify: true });
+const user = api.getUser();
+
+if (!user) {
+  return Astro.redirect("/login");
+}
+---
+
+<html>
+  <body>
+    <h1>Welcome, {user.email}!</h1>
+  </body>
+</html>
+```
+
+## API Endpoints
+
+Create custom API endpoints using Bknd:
+
+```typescript src/pages/api/custom.ts
+import type { APIContext } from "astro";
+import { getApp } from "../../bknd";
+
+export async function GET(context: APIContext) {
+  const app = await getApp();
+  const api = app.getApi({ headers: context.request.headers });
+  
+  const data = await api.data.entity("todos").findMany();
+  
+  return new Response(JSON.stringify(data), {
+    headers: { "Content-Type": "application/json" },
+  });
+}
+```
+
+## Astro Configuration
+
+Ensure your `astro.config.mjs` has the appropriate output mode:
+
+```javascript astro.config.mjs
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  output: 'server', // or 'hybrid' for mixed rendering
+});
+```
+
+## Example Project
+
+Check out the complete example in the repository:
+- [Astro Example](https://github.com/bknd/bknd/tree/main/examples/astro)
+
+## TypeScript Configuration
+
+Ensure your `tsconfig.json` includes:
+
+```json
+{
+  "compilerOptions": {
+    "moduleResolution": "bundler",
+    "module": "ESNext",
+    "target": "ES2022"
+  }
+}
+```
+
+## Related Resources
+
+- [Configuration](/api/config)
+- [Authentication](/auth)
+- [Data API](/data)
+- [Media Storage](/media)

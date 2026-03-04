@@ -1,0 +1,494 @@
+---
+title: User Management
+description: Manage users, passwords, and authentication tokens in Bknd
+---
+
+Bknd provides comprehensive user management capabilities through the `AppAuth` module and `AppUserPool` class.
+
+## User Entity Structure
+
+Bknd automatically creates a users entity with these core fields:
+
+```typescript
+interface User {
+  id: number | string;           // Primary key
+  email: string;                 // Unique email address
+  strategy: string;              // Auth strategy ("password", "github", etc.)
+  strategy_value: string;        // Hashed password or OAuth ID
+  role?: string;                 // User role
+  created_at: Date;
+  updated_at: Date;
+  // ... additional custom fields
+}
+```
+
+The `strategy_value` field is automatically hidden and not fillable for security.
+
+**Source**: `auth/auth-entities.ts`
+
+## Creating Users
+
+### Programmatic User Creation
+
+```typescript
+import { auth } from "bknd";
+
+// Create a user with password
+const user = await auth.createUser({
+  email: "user@example.com",
+  password: "securepassword123",
+  role: "admin",  // Optional
+  // Additional custom fields
+  name: "John Doe",
+  profile: { bio: "Developer" }
+});
+
+// Returns:
+// {
+//   id: 1,
+//   email: "user@example.com",
+//   strategy: "password",
+//   role: "admin",
+//   ...
+// }
+```
+
+**Source**: `AppAuth.ts:191`
+
+### Via API
+
+Users can self-register through authentication endpoints:
+
+```typescript
+// Password registration
+const response = await fetch('/api/auth/password/register', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    email: 'user@example.com',
+    password: 'securepassword123'
+  })
+});
+
+const { user, token } = await response.json();
+```
+
+**Source**: `auth/authenticate/strategies/PasswordStrategy.ts:123`
+
+### Via MCP Tool
+
+```typescript
+// Using MCP (Model Context Protocol)
+const result = await mcp.call('auth_user_create', {
+  email: 'user@example.com',
+  password: 'securepassword123',
+  role: 'admin'
+});
+```
+
+**Source**: `auth/api/AuthController.ts:233`
+
+## User Pool Operations
+
+The `AppUserPool` manages user retrieval and creation:
+
+```typescript
+import { AppUserPool } from "auth/AppUserPool";
+
+// Find user by strategy and identifier
+const user = await userPool.findBy(
+  "password",      // Strategy name
+  "email",         // Field to search
+  "user@example.com" // Value
+);
+
+// Create user with strategy
+const newUser = await userPool.create(
+  "password",
+  {
+    email: "user@example.com",
+    strategy_value: "hashed_password",
+    role: "user"
+  }
+);
+```
+
+**Source**: `AppUserPool.ts:22`
+
+## Password Management
+
+### Changing Passwords
+
+```typescript
+// Change user password
+await auth.changePassword(
+  userId,           // User ID
+  "newpassword123"  // New password
+);
+
+// The password is automatically hashed using the strategy's hash method
+```
+
+**Source**: `AppAuth.ts:222`
+
+### Password Hashing
+
+Passwords are hashed based on the strategy configuration:
+
+```typescript
+import { PasswordStrategy } from "auth/authenticate/strategies";
+
+const strategy = new PasswordStrategy({
+  hashing: "sha256",  // or "bcrypt" or "plain"
+  rounds: 4,          // For bcrypt only
+  minLength: 8
+});
+
+// Hash a password
+const hashed = await strategy.hash("mypassword");
+
+// Verify a password
+const isValid = await strategy.compare(hashedPassword, "mypassword");
+```
+
+**Source**: `auth/authenticate/strategies/PasswordStrategy.ts:46`
+
+### Testing Passwords via MCP
+
+```typescript
+// Test if a password is correct
+const result = await mcp.call('auth_user_password_test', {
+  email: 'user@example.com',
+  password: 'testpassword'
+});
+
+// Returns: { valid: true/false }
+```
+
+**Source**: `auth/api/AuthController.ts:296`
+
+### Changing Passwords via MCP
+
+```typescript
+// Change password by user ID or email
+const result = await mcp.call('auth_user_password_change', {
+  email: 'user@example.com',  // or id: 123
+  password: 'newpassword123'
+});
+
+// Returns: { changed: true }
+```
+
+**Source**: `auth/api/AuthController.ts:275`
+
+## Token Management
+
+### Generating JWT Tokens
+
+```typescript
+import { authenticator } from "bknd";
+
+// Generate token for a user
+const token = await authenticator.jwt(user);
+
+// Token includes fields specified in JWT config
+// Default fields: ["id", "email", "role"]
+```
+
+**Source**: `auth/authenticate/Authenticator.ts:235`
+
+### Token Configuration
+
+```typescript
+jwt: {
+  secret: "your-secret-key",
+  alg: "HS256",
+  expires: 60 * 60 * 24 * 7,  // 7 days
+  issuer: "your-app",
+  fields: ["id", "email", "role", "name"]  // Fields to include in token
+}
+```
+
+### Verifying Tokens
+
+```typescript
+// Verify and decode a token
+const claims = await authenticator.verify(token);
+
+// Returns:
+// {
+//   id: 1,
+//   email: "user@example.com",
+//   role: "admin",
+//   iat: 1234567890,
+//   exp: 1234567890 + (60 * 60 * 24 * 7),
+//   iss: "your-app"
+// }
+```
+
+**Source**: `auth/authenticate/Authenticator.ts:269`
+
+### Getting Tokens via MCP
+
+```typescript
+// Get a token for a user
+const result = await mcp.call('auth_user_token', {
+  email: 'user@example.com'  // or id: 123
+});
+
+const { user, token } = result;
+```
+
+**Source**: `auth/api/AuthController.ts:258`
+
+## Current User
+
+### Get Current Authenticated User
+
+```typescript
+// In a route handler
+app.get('/profile', auth(), async (c) => {
+  const claims = c.get('auth')?.user;
+  
+  if (!claims) {
+    return c.json({ error: 'Not authenticated' }, 401);
+  }
+  
+  // Fetch full user from database
+  const { data: user } = await em.repo('users').findId(claims.id);
+  
+  return c.json({ user });
+});
+```
+
+### Via API Endpoint
+
+```typescript
+// GET /api/auth/me
+const response = await fetch('/api/auth/me', {
+  headers: {
+    'Authorization': `Bearer ${token}`
+  }
+});
+
+const { user } = await response.json();
+```
+
+**Source**: `auth/api/AuthController.ts:128`
+
+## Logout
+
+### Logout Current User
+
+```typescript
+// In a route handler
+app.get('/logout', async (c) => {
+  await authenticator.logout(c);
+  return c.redirect('/');
+});
+```
+
+**Source**: `auth/authenticate/Authenticator.ts:370`
+
+### Via API Endpoint
+
+```typescript
+// GET /api/auth/logout
+const response = await fetch('/api/auth/logout', {
+  method: 'GET',
+  credentials: 'include'  // Include cookies
+});
+
+// Redirects to referer or returns JSON
+```
+
+**Source**: `auth/api/AuthController.ts:150`
+
+## Cookie Management
+
+### Setting Auth Cookies
+
+```typescript
+// Set authentication cookie
+await authenticator.setAuthCookie(context, token);
+
+// Cookie options from configuration:
+// - secure: true
+// - httpOnly: true
+// - sameSite: "lax"
+// - expires: 7 days (default)
+```
+
+**Source**: `auth/authenticate/Authenticator.ts:329`
+
+### Getting Cookie Headers
+
+```typescript
+// For custom responses
+const headers = await authenticator.getAuthCookieHeader(token);
+
+// Use in fetch or custom HTTP responses
+fetch('/api/endpoint', { headers });
+```
+
+**Source**: `auth/authenticate/Authenticator.ts:335`
+
+### Auto-Renewing Cookies
+
+```typescript
+// Enable cookie renewal in configuration
+cookie: {
+  renew: true,  // Auto-renew on each request
+  expires: 60 * 60 * 24 * 7  // 7 days
+}
+
+// In route handlers with auth middleware
+app.get('/data', auth(), async (c) => {
+  // Cookie is automatically renewed if renew is enabled
+  await authenticator.requestCookieRefresh(c);
+  // ...
+});
+```
+
+**Source**: `auth/authenticate/Authenticator.ts:320`
+
+## User Queries
+
+### Query Users with Entity Manager
+
+```typescript
+import { em } from "bknd";
+
+// Find users by criteria
+const { data: users } = await em.repo('users').find({
+  role: 'admin',
+  strategy: 'password'
+});
+
+// Find by ID
+const { data: user } = await em.repo('users').findId(123);
+
+// Find one user
+const { data: user } = await em.repo('users').findOne({
+  email: 'user@example.com'
+});
+```
+
+### Update Users
+
+```typescript
+// Update user fields
+await em.mutator('users').updateOne(userId, {
+  name: 'New Name',
+  role: 'admin'
+});
+
+// Note: strategy_value cannot be updated directly
+// Use changePassword() for password updates
+```
+
+### Delete Users
+
+```typescript
+// Delete a user
+await em.mutator('users').deleteOne(userId);
+```
+
+## Custom User Fields
+
+Extend the users entity with custom fields:
+
+```typescript
+import { AppAuth } from "bknd";
+import { string, number } from "bknd/utils";
+
+// Add custom fields to users
+AppAuth.usersFields = {
+  ...AppAuth.usersFields,
+  name: string(),
+  age: number(),
+  bio: string({ maxLength: 500 }).optional(),
+  avatar_url: string({ format: "uri" }).optional()
+};
+```
+
+Custom fields are automatically:
+- Included in the users table
+- Available during registration
+- Fillable based on field configuration
+
+## Role Management
+
+### Get User Role
+
+```typescript
+import { guard } from "bknd";
+
+// Get role for a user
+const role = guard.getUserRole(user);
+
+// Returns Role object or undefined
+if (role) {
+  console.log(role.name);               // "admin"
+  console.log(role.permissions);        // [RolePermission, ...]
+  console.log(role.is_default);         // false
+  console.log(role.implicit_allow);     // true
+}
+```
+
+**Source**: `auth/authorize/Guard.ts:106`
+
+### Assign Roles
+
+```typescript
+// During user creation
+const user = await auth.createUser({
+  email: "user@example.com",
+  password: "password",
+  role: "admin"
+});
+
+// Update existing user
+await em.mutator('users').updateOne(userId, {
+  role: "editor"
+});
+```
+
+## Error Handling
+
+```typescript
+import {
+  UserNotFoundException,
+  UnableToCreateUserException,
+  InvalidConditionsException
+} from "auth/errors";
+
+try {
+  const user = await userPool.findBy("password", "email", "notfound@example.com");
+} catch (error) {
+  if (error instanceof UserNotFoundException) {
+    console.log("User not found");
+  }
+}
+
+try {
+  await auth.createUser({ email: "invalid", password: "short" });
+} catch (error) {
+  if (error instanceof InvalidConditionsException) {
+    console.log("Invalid user data");
+  }
+}
+```
+
+**Source**: `auth/errors.ts`
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Permissions" icon="shield" href="/auth/permissions">
+    Secure user operations with role-based permissions
+  </Card>
+  <Card title="Authentication Strategies" icon="key" href="/auth/strategies">
+    Configure how users authenticate
+  </Card>
+</CardGroup>

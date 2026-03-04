@@ -1,0 +1,301 @@
+---
+title: "Architecture"
+description: "Understanding Bknd's layered architecture and design philosophy"
+---
+
+## Overview
+
+Bknd is designed with a clean, layered architecture that prioritizes portability, flexibility, and Web Standards compliance. The framework is built to run anywhere — from serverless edge functions to traditional Node.js servers — while maintaining a consistent API and behavior.
+
+## Core Architecture Layers
+
+Bknd's architecture consists of several distinct layers that work together to provide a complete backend solution:
+
+```mermaid
+graph TD
+    A[App] --> B[ModuleManager]
+    B --> C[Modules]
+    C --> D[Server]
+    C --> E[Data]
+    C --> F[Auth]
+    C --> G[Media]
+    C --> H[Flows]
+    D --> I[Hono Router]
+    E --> J[EntityManager]
+    J --> K[Connection]
+    K --> L[Adapter Layer]
+    L --> M[Runtime/Platform]
+```
+
+### 1. App Layer
+
+The `App` class is the top-level orchestrator that brings all components together:
+
+```typescript
+import { App, Connection } from "bknd";
+
+const app = new App(connection, config, options);
+await app.build();
+```
+
+Key responsibilities:
+
+- **Lifecycle management**: Handles initialization, building, and first-boot sequences
+- **Plugin system**: Allows extension through plugins that hook into various lifecycle events
+- **Event coordination**: Manages application-wide events through the EventManager
+- **Module coordination**: Orchestrates the ModuleManager and all modules
+
+Source: `app/src/App.ts:108`
+
+### 2. Module System
+
+Modules are self-contained units of functionality that encapsulate specific features. Each module:
+
+- Has its own configuration schema
+- Manages its own state and lifecycle
+- Can register routes, permissions, and database entities
+- Provides a consistent interface through the `Module` base class
+
+**Built-in Modules:**
+
+- **Server**: HTTP server configuration, CORS, MCP (Model Context Protocol)
+- **Data**: Database entities, relations, and CRUD operations
+- **Auth**: User authentication, session management, permissions
+- **Media**: File storage and media handling
+- **Flows**: Workflow automation and event handling
+
+Source: `app/src/modules/ModuleManager.ts:31`
+
+### 3. Connection Layer
+
+The Connection layer provides database abstraction through a clean interface:
+
+```typescript
+abstract class Connection<Client = unknown> {
+  abstract name: string;
+  kysely: Kysely<DB>;
+  
+  async executeQuery<O>(qb: O): Promise<QueryResult>
+  async ping(): Promise<boolean>
+  supports(feature: keyof Features): boolean
+}
+```
+
+This abstraction allows Bknd to work with different databases while providing consistent behavior. The framework uses [Kysely](https://kysely.dev/) as the query builder for type-safe database operations.
+
+Source: `app/src/data/connection/Connection.ts:95`
+
+### 4. Web Standards Foundation
+
+Bknd is built entirely on Web Standards APIs:
+
+- **Request/Response**: Native Web API objects for HTTP
+- **fetch**: Standard fetch API for making HTTP requests
+- **URL**: Standard URL parsing and manipulation
+- **Headers**: Standard Headers API
+- **FormData**: Standard form data handling
+
+This design choice ensures maximum portability across runtimes.
+
+## Request Flow
+
+Here's how a typical HTTP request flows through the system:
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Adapter
+    participant App
+    participant Server
+    participant Module
+    participant DB
+    
+    Client->>Adapter: HTTP Request
+    Adapter->>App: app.fetch(request)
+    App->>Server: Hono router
+    Server->>Module: Route handler
+    Module->>DB: Query via Connection
+    DB-->>Module: Result
+    Module-->>Server: Response data
+    Server-->>App: Response object
+    App-->>Adapter: Response
+    Adapter-->>Client: HTTP Response
+```
+
+1. **Request arrives** at the adapter (Node, Cloudflare, Bun, etc.)
+2. **Adapter normalizes** the request into a standard `Request` object
+3. **App receives** the request via its `fetch` method
+4. **Hono router** matches the route and applies middlewares
+5. **Module handler** processes the request
+6. **Database operations** execute through the Connection layer
+7. **Response flows back** through the layers as a standard `Response` object
+
+## Configuration Management
+
+Bknd supports two configuration modes:
+
+### Database Mode (Default)
+
+Configuration is stored in the database and can be modified at runtime:
+
+```typescript
+const app = new App(connection, initialConfig, {
+  mode: "db" // default
+});
+
+// Configuration can be updated
+await app.module.server.schema().patch({
+  cors: { origin: "https://example.com" }
+});
+```
+
+### Code Mode
+
+Configuration is fixed in code and cannot be modified at runtime:
+
+```typescript
+const app = new App(connection, config, {
+  mode: "code",
+  readonly: true
+});
+```
+
+This mode is useful for:
+- Version-controlled configurations
+- Immutable deployments
+- Enhanced security in production
+
+Source: `app/src/App.ts:155`
+
+## Build Process
+
+The build process is a critical phase where all modules are initialized:
+
+```typescript
+await app.build();
+```
+
+**Build phases:**
+
+1. **Pre-build hooks**: Plugin `beforeBuild` callbacks execute
+2. **Module creation**: All modules instantiate with their configurations
+3. **Context building**: Server, EntityManager, Guard, and EventManager initialize
+4. **Module building**: Each module's `build()` method executes in sequence
+5. **System registration**: System controllers and permissions register
+6. **Post-build**: Plugin `onBuilt` callbacks and `AppBuiltEvent` emit
+7. **First boot**: If new database, `onFirstBoot` triggers and seed data runs
+
+Source: `app/src/App.ts:193`
+
+## Event System
+
+Bknd includes a built-in event system for reactive programming:
+
+```typescript
+// Listen to application events
+app.emgr.onEvent(App.Events.AppRequest, async ({ request }) => {
+  console.log('Request received:', request.url);
+});
+
+// Listen to data events
+app.emgr.onEvent('entity:created', async ({ entity, record }) => {
+  // Send notification, update cache, etc.
+});
+```
+
+**Built-in events:**
+- `AppBuiltEvent`: Application finished building
+- `AppFirstBoot`: First time the application runs
+- `AppRequest`: HTTP request received
+- `AppBeforeResponse`: Before sending HTTP response
+- `AppConfigUpdatedEvent`: Module configuration changed
+
+Source: `app/src/App.ts:57`
+
+## Plugin System
+
+Plugins extend Bknd's functionality through lifecycle hooks:
+
+```typescript
+import type { AppPlugin } from "bknd";
+
+const myPlugin: AppPlugin = (app) => ({
+  name: "my-plugin",
+  
+  // Provide additional schema
+  schema: async () => {
+    return em({ users: entity({ /* ... */ }) });
+  },
+  
+  // Hook into lifecycle
+  beforeBuild: async () => {
+    // Setup before build
+  },
+  
+  onBuilt: async () => {
+    // React to build completion
+  },
+  
+  onServerInit: async (server) => {
+    // Add global middlewares
+    server.use('*', middleware);
+  },
+  
+  onBoot: async () => {
+    // Run on every boot
+  },
+  
+  onFirstBoot: async () => {
+    // Run only on first boot
+  }
+});
+
+// Use the plugin
+const app = new App(connection, config, {
+  plugins: [myPlugin]
+});
+```
+
+Source: `app/src/App.ts:25`
+
+## Design Principles
+
+### 1. Runtime Agnostic
+
+Bknd runs on any JavaScript runtime by relying solely on Web Standards and abstracting platform-specific features through the adapter layer.
+
+### 2. Type Safety
+
+The framework leverages TypeScript throughout for compile-time safety while maintaining runtime validation through schema definitions.
+
+### 3. Modular Architecture
+
+Every feature is isolated in a module, making it easy to understand, test, and extend specific functionality without affecting others.
+
+### 4. Progressive Enhancement
+
+Start simple and add complexity as needed. A basic Bknd app can be a single line of code, but it can scale to complex applications with custom modules and plugins.
+
+### 5. Standards Compliance
+
+By adhering to Web Standards, Bknd ensures long-term compatibility and interoperability with the broader JavaScript ecosystem.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Modules" icon="cube" href="/concepts/modules">
+    Learn how modules organize functionality
+  </Card>
+  
+  <Card title="Adapters" icon="plug" href="/concepts/adapters">
+    Understand platform adapters
+  </Card>
+  
+  <Card title="Web Standards" icon="globe" href="/concepts/web-standards">
+    Explore Web Standards usage
+  </Card>
+  
+  <Card title="API Reference" icon="code" href="/api/app">
+    Dive into the API documentation
+  </Card>
+</CardGroup>

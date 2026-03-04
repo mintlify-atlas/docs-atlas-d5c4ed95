@@ -1,0 +1,666 @@
+---
+title: "EntityManager"
+description: "API reference for the EntityManager class - central hub for managing entities, relations, and database operations"
+---
+
+## Overview
+
+The `EntityManager` is the central class for managing entities, relations, and database operations in Bknd. It provides access to repositories, mutators, schema management, and entity metadata.
+
+## Constructor
+
+```typescript
+new EntityManager<TBD>(
+  entities: Entity[],
+  connection: Connection,
+  relations?: EntityRelation[],
+  indices?: EntityIndex[],
+  emgr?: EventManager
+)
+```
+
+<ParamField path="entities" type="Entity[]" required>
+  Array of entity definitions
+</ParamField>
+
+<ParamField path="connection" type="Connection" required>
+  Database connection instance
+</ParamField>
+
+<ParamField path="relations" type="EntityRelation[]">
+  Optional array of relations between entities
+</ParamField>
+
+<ParamField path="indices" type="EntityIndex[]">
+  Optional array of database indices
+</ParamField>
+
+<ParamField path="emgr" type="EventManager">
+  Optional event manager for handling entity events
+</ParamField>
+
+## Properties
+
+### connection
+
+```typescript
+connection: Connection
+```
+
+The database connection instance used by this EntityManager.
+
+### entities
+
+```typescript
+get entities(): Entity[]
+```
+
+Array of all registered entities.
+
+### relations
+
+```typescript
+get relations(): RelationAccessor
+```
+
+Accessor for querying and managing entity relations.
+
+### indices
+
+```typescript
+get indices(): EntityIndex[]
+```
+
+Array of all registered database indices.
+
+### emgr
+
+```typescript
+emgr: EventManager
+```
+
+Event manager for entity lifecycle events.
+
+## Entity Management
+
+### entity
+
+Get an entity by name.
+
+```typescript
+entity<Silent extends boolean = false>(
+  e: Entity | keyof TBD | string,
+  silent?: Silent
+): Silent extends true ? Entity | undefined : Entity
+```
+
+<ParamField path="e" type="Entity | string" required>
+  Entity instance or entity name
+</ParamField>
+
+<ParamField path="silent" type="boolean">
+  If true, returns undefined instead of throwing when entity not found
+</ParamField>
+
+<ResponseField name="return" type="Entity | undefined">
+  The entity instance, or undefined if silent=true and not found
+</ResponseField>
+
+**Example:**
+
+```typescript
+const users = ctx.data.entity("users");
+console.log(users.name); // "users"
+
+// Silent mode
+const maybe = ctx.data.entity("unknown", true);
+if (maybe) {
+  console.log("Found:", maybe.name);
+}
+```
+
+### addEntity
+
+Register a new entity with the EntityManager.
+
+```typescript
+addEntity(entity: Entity): void
+```
+
+<ParamField path="entity" type="Entity" required>
+  The entity to register
+</ParamField>
+
+**Example:**
+
+```typescript
+import { entity, text } from "bknd/data";
+
+const users = entity("users", {
+  name: text().required(),
+});
+
+ctx.data.addEntity(users);
+```
+
+### hasEntity
+
+Check if an entity is registered.
+
+```typescript
+hasEntity(entity: string | Entity): boolean
+```
+
+<ParamField path="entity" type="string | Entity" required>
+  Entity name or instance to check
+</ParamField>
+
+<ResponseField name="return" type="boolean">
+  True if the entity is registered
+</ResponseField>
+
+**Example:**
+
+```typescript
+if (ctx.data.hasEntity("users")) {
+  console.log("Users entity exists");
+}
+```
+
+## Repository & Mutator
+
+### repo / repository
+
+Get a repository for querying an entity.
+
+```typescript
+repo<E extends Entity | keyof TBD | string>(
+  entity: E,
+  opts?: Omit<RepositoryOptions, "emgr">
+): Repository<TBD, EntitySchema<TBD, E>>
+
+repository<E extends Entity | keyof TBD | string>(
+  entity: E,
+  opts?: Omit<RepositoryOptions, "emgr">
+): Repository<TBD, EntitySchema<TBD, E>>
+```
+
+<ParamField path="entity" type="Entity | string" required>
+  Entity instance or name
+</ParamField>
+
+<ParamField path="opts" type="RepositoryOptions">
+  Optional configuration:
+  - `silent?: boolean` - Suppress warnings
+  - `includeCounts?: boolean` - Include total counts
+</ParamField>
+
+<ResponseField name="return" type="Repository">
+  A repository instance for the entity
+</ResponseField>
+
+**Example:**
+
+```typescript
+const repo = ctx.data.repo("users");
+const users = await repo.findMany();
+
+// With options
+const silentRepo = ctx.data.repository("users", { silent: true });
+```
+
+### mutator
+
+Get a mutator for modifying entity data.
+
+```typescript
+mutator<E extends Entity | keyof TBD | string>(
+  entity: E
+): Mutator<TBD, EntitySchema<TBD, E>>
+```
+
+<ParamField path="entity" type="Entity | string" required>
+  Entity instance or name
+</ParamField>
+
+<ResponseField name="return" type="Mutator">
+  A mutator instance for the entity
+</ResponseField>
+
+**Example:**
+
+```typescript
+const mutator = ctx.data.mutator("users");
+const result = await mutator.insertOne({
+  name: "John Doe",
+  email: "john@example.com",
+});
+```
+
+## Relations
+
+### addRelation
+
+Register a relation between entities.
+
+```typescript
+addRelation(relation: EntityRelation): void
+```
+
+<ParamField path="relation" type="EntityRelation" required>
+  The relation to register
+</ParamField>
+
+**Example:**
+
+```typescript
+import { oneToMany } from "bknd/data";
+
+const userPosts = oneToMany(users, posts, {
+  sourceReference: "posts",
+  targetReference: "author",
+});
+
+ctx.data.addRelation(userPosts);
+```
+
+### relationsOf
+
+Get all relations for an entity.
+
+```typescript
+relationsOf(entity_name: string): EntityRelation[]
+```
+
+<ParamField path="entity_name" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ResponseField name="return" type="EntityRelation[]">
+  Array of relations involving this entity
+</ResponseField>
+
+**Example:**
+
+```typescript
+const relations = ctx.data.relationsOf("users");
+relations.forEach((rel) => {
+  console.log(rel.getName());
+});
+```
+
+### relationOf
+
+Get a specific relation by reference.
+
+```typescript
+relationOf(
+  entity_name: string,
+  reference: string
+): EntityRelation | undefined
+```
+
+<ParamField path="entity_name" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField path="reference" type="string" required>
+  The relation reference name
+</ParamField>
+
+<ResponseField name="return" type="EntityRelation | undefined">
+  The relation if found
+</ResponseField>
+
+**Example:**
+
+```typescript
+const postsRelation = ctx.data.relationOf("users", "posts");
+if (postsRelation) {
+  console.log(postsRelation.type); // "one-to-many"
+}
+```
+
+### hasRelations
+
+Check if an entity has any relations.
+
+```typescript
+hasRelations(entity_name: string): boolean
+```
+
+<ParamField path="entity_name" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ResponseField name="return" type="boolean">
+  True if the entity has relations
+</ResponseField>
+
+### relatedEntitiesOf
+
+Get all entities related to a given entity.
+
+```typescript
+relatedEntitiesOf(entity_name: string): Entity[]
+```
+
+<ParamField path="entity_name" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ResponseField name="return" type="Entity[]">
+  Array of related entities
+</ResponseField>
+
+**Example:**
+
+```typescript
+const related = ctx.data.relatedEntitiesOf("users");
+related.forEach((entity) => {
+  console.log(entity.name); // "posts", "comments", etc.
+});
+```
+
+### relationReferencesOf
+
+Get all relation reference names for an entity.
+
+```typescript
+relationReferencesOf(entity_name: string): string[]
+```
+
+<ParamField path="entity_name" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ResponseField name="return" type="string[]">
+  Array of relation reference names
+</ResponseField>
+
+**Example:**
+
+```typescript
+const refs = ctx.data.relationReferencesOf("users");
+console.log(refs); // ["posts", "comments", "profile"]
+```
+
+## Indices
+
+### addIndex
+
+Add a database index.
+
+```typescript
+addIndex(index: EntityIndex, force?: boolean): void
+```
+
+<ParamField path="index" type="EntityIndex" required>
+  The index to add
+</ParamField>
+
+<ParamField path="force" type="boolean">
+  If true, throws error if index already exists
+</ParamField>
+
+**Example:**
+
+```typescript
+import { index } from "bknd/data";
+
+const emailIndex = index(users).on(["email"], true); // unique
+ctx.data.addIndex(emailIndex);
+```
+
+### hasIndex
+
+Check if an index exists.
+
+```typescript
+hasIndex(index: string | EntityIndex): boolean
+```
+
+<ParamField path="index" type="string | EntityIndex" required>
+  Index name or instance
+</ParamField>
+
+<ResponseField name="return" type="boolean">
+  True if the index exists
+</ResponseField>
+
+### getIndicesOf
+
+Get all indices for an entity.
+
+```typescript
+getIndicesOf(entity: Entity | string): EntityIndex[]
+```
+
+<ParamField path="entity" type="Entity | string" required>
+  Entity instance or name
+</ParamField>
+
+<ResponseField name="return" type="EntityIndex[]">
+  Array of indices for this entity
+</ResponseField>
+
+**Example:**
+
+```typescript
+const indices = ctx.data.getIndicesOf("users");
+indices.forEach((idx) => {
+  console.log(idx.name, idx.fields.map((f) => f.name));
+});
+```
+
+### getIndexedFields
+
+Get all fields that are indexed for an entity.
+
+```typescript
+getIndexedFields(entity: Entity | string): Field[]
+```
+
+<ParamField path="entity" type="Entity | string" required>
+  Entity instance or name
+</ParamField>
+
+<ResponseField name="return" type="Field[]">
+  Array of indexed fields (includes primary key, relation fields, and explicit indices)
+</ResponseField>
+
+## Schema Management
+
+### schema
+
+Get a SchemaManager for database schema operations.
+
+```typescript
+schema(): SchemaManager
+```
+
+<ResponseField name="return" type="SchemaManager">
+  A SchemaManager instance
+</ResponseField>
+
+**Example:**
+
+```typescript
+const schemaManager = ctx.data.schema();
+
+// Introspect database
+const tables = await schemaManager.introspect();
+
+// Get schema diff
+const diff = await schemaManager.getDiff();
+
+// Sync schema
+await schemaManager.sync();
+```
+
+## Data Operations
+
+### hydrate
+
+Transform raw database rows into typed entity data.
+
+```typescript
+hydrate(entity_name: string, data: EntityData[]): EntityData[]
+```
+
+<ParamField path="entity_name" type="string" required>
+  Name of the entity
+</ParamField>
+
+<ParamField path="data" type="EntityData[]" required>
+  Raw data from database
+</ParamField>
+
+<ResponseField name="return" type="EntityData[]">
+  Hydrated entity data with proper types and transformations applied
+</ResponseField>
+
+**Example:**
+
+```typescript
+const rawData = await ctx.data.connection.kysely
+  .selectFrom("users")
+  .selectAll()
+  .execute();
+
+const users = ctx.data.hydrate("users", rawData);
+```
+
+### ping
+
+Test the database connection.
+
+```typescript
+async ping(): Promise<boolean>
+```
+
+<ResponseField name="return" type="boolean">
+  True if connection is alive
+</ResponseField>
+
+**Example:**
+
+```typescript
+const isAlive = await ctx.data.ping();
+if (!isAlive) {
+  console.error("Database connection failed");
+}
+```
+
+## Utility Methods
+
+### fork
+
+Create a copy of the EntityManager without the event manager.
+
+```typescript
+fork(): EntityManager
+```
+
+<ResponseField name="return" type="EntityManager">
+  A new EntityManager instance without events
+</ResponseField>
+
+**Example:**
+
+```typescript
+// Inside an event handler to avoid recursive events
+em.emgr.on(Mutator.Events.MutatorInsertBefore, async (event) => {
+  const forked = em.fork();
+  // Use forked to avoid triggering events again
+  await forked.mutator("logs").insertOne({ action: "user_create" });
+});
+```
+
+### clear
+
+Remove all entities, relations, and indices.
+
+```typescript
+clear(): this
+```
+
+<ResponseField name="return" type="EntityManager">
+  The EntityManager instance for chaining
+</ResponseField>
+
+**Example:**
+
+```typescript
+ctx.data.clear();
+console.log(ctx.data.entities.length); // 0
+```
+
+### toJSON
+
+Serialize the EntityManager configuration to JSON.
+
+```typescript
+toJSON(): object
+```
+
+<ResponseField name="return" type="object">
+  JSON representation with entities, relations, and indices
+</ResponseField>
+
+**Example:**
+
+```typescript
+const config = ctx.data.toJSON();
+console.log(JSON.stringify(config, null, 2));
+```
+
+## Events
+
+The EntityManager registers all repository and mutator events:
+
+**Repository Events:**
+- `RepositoryFindOneBefore`
+- `RepositoryFindOneAfter`
+- `RepositoryFindManyBefore`
+- `RepositoryFindManyAfter`
+
+**Mutator Events:**
+- `MutatorInsertBefore`
+- `MutatorInsertAfter`
+- `MutatorUpdateBefore`
+- `MutatorUpdateAfter`
+- `MutatorDeleteBefore`
+- `MutatorDeleteAfter`
+
+**Example:**
+
+```typescript
+const em = ctx.data;
+
+em.emgr.on(EntityManager.Events.MutatorInsertAfter, async (event) => {
+  console.log("Created:", event.params.entity.name);
+  console.log("Data:", event.params.data);
+});
+```
+
+## Type Safety
+
+The EntityManager is fully type-safe with your database schema:
+
+```typescript
+import type { DB } from "./data";
+
+const em: EntityManager<DB> = ctx.data;
+
+// Type-safe entity access
+const repo = em.repo("users"); // Repository<DB, "users">
+const mutator = em.mutator("posts"); // Mutator<DB, "posts">
+```
+
+## See Also
+
+- [Repository](/api/data/repository) - Read operations
+- [Mutator](/api/data/repository) - Write operations
+- [SchemaManager](/api/data/schema-manager) - Schema management
+- [Connections](/api/data/connections) - Database connections

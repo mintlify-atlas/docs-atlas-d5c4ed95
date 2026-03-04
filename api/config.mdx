@@ -1,0 +1,441 @@
+---
+title: "Configuration"
+description: "Application and module configuration system"
+---
+
+## Overview
+
+Bknd uses a modular configuration system that allows you to configure different aspects of your application. Configuration can be stored in the database or managed through code.
+
+## Configuration Modes
+
+Bknd supports two configuration modes:
+
+### Database Mode (Default)
+
+Configuration is stored in the database and can be updated at runtime.
+
+```typescript
+const app = createApp({
+  connection,
+  options: {
+    mode: "db", // default
+  },
+});
+```
+
+### Code Mode
+
+Configuration is managed entirely through code and cannot be changed at runtime.
+
+```typescript
+const app = createApp({
+  connection,
+  config: {
+    server: { port: 3000 },
+    // ... all module configs
+  },
+  options: {
+    mode: "code",
+  },
+});
+```
+
+## Module Configurations
+
+Bknd is organized into modules, each with its own configuration:
+
+- **server**: HTTP server and API settings
+- **data**: Database schema and entities
+- **auth**: Authentication and authorization
+- **media**: File storage and media handling
+- **flows**: Workflow automation
+
+## Global Configuration
+
+Global configuration defaults are defined in `core/config`.
+
+### Server Config
+
+<ParamField path="server" type="object">
+  Server configuration
+  
+  <Expandable title="properties">
+    <ParamField path="default_port" type="number" default={1337}>
+      Default port for the HTTP server
+    </ParamField>
+    
+    <ParamField path="assets_path" type="string" default="/">
+      Base path for static assets
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Data Config
+
+<ParamField path="data" type="object">
+  Data layer configuration
+  
+  <Expandable title="properties">
+    <ParamField path="default_primary_field" type="string" default="id">
+      Default name for primary key fields
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+## Module Manager Configuration
+
+The Module Manager accepts options to control how modules are initialized and managed.
+
+```typescript
+const app = createApp({
+  connection,
+  options: {
+    manager: {
+      // Module manager options
+      skipValidation: false,
+      storeSecrets: true,
+      secrets: {
+        "auth.jwt.secret": process.env.JWT_SECRET,
+      },
+    },
+  },
+});
+```
+
+### ModuleManagerOptions
+
+<ParamField path="initial" type="InitialModuleConfigs">
+  Initial configuration for modules
+</ParamField>
+
+<ParamField path="eventManager" type="EventManager">
+  Custom event manager instance
+</ParamField>
+
+<ParamField path="onUpdated" type="(module, config) => Promise<void>">
+  Callback when a module's configuration is updated
+</ParamField>
+
+<ParamField path="onFirstBoot" type="() => Promise<void>">
+  Callback triggered when no config table existed (first boot)
+</ParamField>
+
+<ParamField path="basePath" type="string">
+  Base path for the Hono server instance
+</ParamField>
+
+<ParamField path="onServerInit" type="(server: Hono) => void">
+  Callback after server was created
+</ParamField>
+
+<ParamField path="skipValidation" type="boolean" default={false}>
+  Skip validity checks for configuration
+</ParamField>
+
+<ParamField path="seed" type="(ctx: ModuleBuildContext) => Promise<void>">
+  Runs when initial config is provided on a fresh database
+</ParamField>
+
+<ParamField path="onModulesBuilt" type="(ctx: ModuleBuildContext) => Promise<void>">
+  Called after modules are built
+</ParamField>
+
+<ParamField path="storeSecrets" type="boolean" default={true}>
+  Whether to store secrets in the database
+</ParamField>
+
+<ParamField path="secrets" type="Record<string, any>">
+  Provided secrets for configuration values
+</ParamField>
+
+## Working with Secrets
+
+Bknd provides a system for managing sensitive configuration values.
+
+### Providing Secrets
+
+```typescript
+const app = createApp({
+  connection,
+  config: {
+    auth: {
+      jwt: {
+        secret: "", // Empty in config
+      },
+    },
+  },
+  options: {
+    manager: {
+      secrets: {
+        "auth.jwt.secret": process.env.JWT_SECRET,
+      },
+    },
+  },
+});
+```
+
+### Extracting Secrets
+
+Extract secrets from the current configuration:
+
+```typescript
+const { configs, secrets, extractedKeys } = app.modules.extractSecrets();
+
+console.log(configs); // Config with secrets removed
+console.log(secrets); // Extracted secret values
+console.log(extractedKeys); // Keys of extracted secrets
+```
+
+<ResponseField name="configs" type="ModuleConfigs">
+  Configuration with secrets replaced by empty strings
+</ResponseField>
+
+<ResponseField name="secrets" type="Record<string, any>">
+  Extracted secret values
+</ResponseField>
+
+<ResponseField name="extractedKeys" type="string[]">
+  Array of secret key paths
+</ResponseField>
+
+## Getting Configuration
+
+### Get All Module Configs
+
+```typescript
+const configs = app.modules.configs();
+console.log(configs.server);
+console.log(configs.auth);
+```
+
+<ResponseField name="configs" type="ModuleConfigs">
+  Complete configuration for all modules
+</ResponseField>
+
+### Get Specific Module Config
+
+```typescript
+const serverConfig = app.module.server.config;
+const authConfig = app.module.auth.config;
+```
+
+### Get Config as JSON
+
+```typescript
+// Without secrets
+const json = app.toJSON();
+
+// With secrets
+const jsonWithSecrets = app.toJSON(true);
+```
+
+<ParamField path="secrets" type="boolean" default={false}>
+  Include secret values in output
+</ParamField>
+
+<ResponseField name="config" type="object">
+  Configuration object with version number
+</ResponseField>
+
+## Configuration Schema
+
+Get the schema definition for all module configurations:
+
+```typescript
+const schema = app.getSchema();
+```
+
+<ResponseField name="schema" type="object">
+  Schema definitions including:
+  - `version`: Schema version number
+  - Module-specific schemas (server, data, auth, media, flows)
+</ResponseField>
+
+### Get Default Schema
+
+```typescript
+import { getDefaultSchema } from "bknd";
+
+const schema = getDefaultSchema();
+```
+
+<ResponseField name="schema" type="object">
+  Default schema for all modules
+</ResponseField>
+
+### Get Default Config
+
+```typescript
+import { getDefaultConfig } from "bknd";
+
+const config = getDefaultConfig();
+```
+
+<ResponseField name="config" type="ModuleConfigs">
+  Default configuration with all optional fields included
+</ResponseField>
+
+## Configuration Versioning
+
+Configuration includes a version number for tracking changes:
+
+```typescript
+const version = app.version();
+console.log(`Current config version: ${version}`);
+```
+
+<ResponseField name="version" type="number">
+  Current configuration version
+</ResponseField>
+
+## Read-Only Mode
+
+Prevent configuration changes at runtime:
+
+```typescript
+const app = createApp({
+  connection,
+  options: {
+    readonly: true,
+  },
+});
+
+if (app.isReadOnly()) {
+  // Configuration cannot be changed
+}
+```
+
+## Configuration Updates
+
+When running in database mode, configuration can be updated:
+
+```typescript
+// Listen for config updates
+app.emgr.onEvent(App.Events.AppConfigUpdatedEvent, async (event) => {
+  console.log(`Module ${event.params.module} config updated`);
+  console.log(event.params.config);
+});
+
+// Update a module's config
+await app.module.server.schema().set({
+  port: 4000,
+});
+```
+
+## Module Build Context
+
+The `ModuleBuildContext` is passed to various hooks and provides access to core services:
+
+```typescript
+type ModuleBuildContext = {
+  connection: Connection;      // Database connection
+  server: Hono;                // HTTP server instance
+  em: EntityManager;           // Entity manager
+  emgr: EventManager;          // Event manager
+  guard: Guard;                // Permission guard
+  flags: ContextFlags;         // Build flags
+  logger: DebugLogger;         // Debug logger
+  mcp: McpServer;              // MCP server
+  helper: ModuleHelper;        // Module helper utilities
+};
+```
+
+### Using in Seed Function
+
+```typescript
+const app = createApp({
+  connection,
+  options: {
+    seed: async ({ em, app, helper }) => {
+      // Use context to seed data
+      await em.insert("users", {
+        email: "admin@example.com",
+      }).execute();
+    },
+  },
+});
+```
+
+### Using in Module Built Hook
+
+```typescript
+const app = createApp({
+  connection,
+  options: {
+    manager: {
+      onModulesBuilt: async (ctx) => {
+        console.log("Modules built", ctx.em);
+      },
+    },
+  },
+});
+```
+
+## Example: Complete Configuration
+
+```typescript
+import { createApp } from "bknd";
+import { Connection } from "bknd/data";
+
+const app = createApp({
+  connection: new Connection({
+    url: process.env.DATABASE_URL,
+  }),
+  
+  // Initial module configurations
+  config: {
+    server: {
+      port: 3000,
+      cors: {
+        enabled: true,
+        origins: ["http://localhost:3000"],
+      },
+    },
+    auth: {
+      providers: ["email"],
+      jwt: {
+        secret: "", // Provided via secrets
+        expiresIn: "7d",
+      },
+    },
+    data: {
+      // Data module config
+    },
+  },
+  
+  // App options
+  options: {
+    mode: "db",
+    readonly: false,
+    
+    // Manager options
+    manager: {
+      // Provide secrets separately
+      secrets: {
+        "auth.jwt.secret": process.env.JWT_SECRET,
+        "server.smtp.password": process.env.SMTP_PASSWORD,
+      },
+      
+      // Seed function
+      seed: async ({ em, app }) => {
+        await app.createUser({
+          email: "admin@example.com",
+          password: "admin123",
+        });
+      },
+      
+      // Lifecycle hooks
+      onFirstBoot: async () => {
+        console.log("First boot - initializing");
+      },
+      
+      onModulesBuilt: async (ctx) => {
+        console.log("All modules built successfully");
+      },
+    },
+  },
+});
+
+await app.build();
+```

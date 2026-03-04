@@ -1,0 +1,326 @@
+---
+title: "CLI Commands"
+description: "Complete reference for all Bknd CLI commands"
+---
+
+The Bknd CLI provides a comprehensive set of commands for managing your Bknd applications. All commands are invoked using the `bknd` command.
+
+## Installation
+
+Install the Bknd CLI globally:
+
+```bash
+npm install -g bknd
+```
+
+## Usage
+
+```bash
+bknd [command] [options]
+```
+
+## Global Options
+
+These options are available for all commands:
+
+- `--version` - Display the current Bknd version
+- `--help` - Display help information
+
+## Commands Overview
+
+### Core Commands
+
+<CardGroup cols={2}>
+  <Card title="run" icon="play" href="/api/cli/run">
+    Start a Bknd development server
+  </Card>
+  <Card title="create" icon="plus" href="/api/cli/create">
+    Create a new Bknd project from templates
+  </Card>
+  <Card title="schema" icon="database" href="/api/cli/schema">
+    Get the default schema definition
+  </Card>
+  <Card title="sync" icon="arrows-rotate">
+    Synchronize database schema
+  </Card>
+</CardGroup>
+
+### Configuration Commands
+
+<CardGroup cols={2}>
+  <Card title="config" icon="gear">
+    Get and manage application configuration
+  </Card>
+  <Card title="secrets" icon="key">
+    Manage application secrets
+  </Card>
+</CardGroup>
+
+### Development Commands
+
+<CardGroup cols={2}>
+  <Card title="types" icon="code">
+    Generate TypeScript type definitions
+  </Card>
+  <Card title="debug" icon="bug">
+    Debug Bknd internals
+  </Card>
+</CardGroup>
+
+### Authentication & Integration
+
+<CardGroup cols={2}>
+  <Card title="user" icon="user">
+    Manage users and authentication
+  </Card>
+  <Card title="mcp" icon="server">
+    Start MCP server with stdio transport
+  </Card>
+</CardGroup>
+
+## Common Configuration Options
+
+Many commands support these common options:
+
+- `-c, --config <config>` - Path to configuration file
+- `--db-url <url>` - Database URL (any valid SQLite URL, conflicts with --config)
+
+## config
+
+Get and manage application configuration.
+
+```bash
+bknd config [options]
+```
+
+### Options
+
+- `-c, --config <config>` - Config file path
+- `--db-url <url>` - Database URL
+- `--pretty` - Pretty print output
+- `--default` - Use default configuration
+- `--secrets` - Include secrets in output
+- `--out <file>` - Write output to file
+
+### Examples
+
+```bash
+# Get current configuration
+bknd config
+
+# Get configuration with secrets
+bknd config --secrets
+
+# Get default configuration
+bknd config --default --pretty
+
+# Save configuration to file
+bknd config --out config.json --pretty
+```
+
+## sync
+
+Synchronize database schema with your application configuration.
+
+```bash
+bknd sync [options]
+```
+
+### Options
+
+- `-c, --config <config>` - Config file path
+- `--db-url <url>` - Database URL
+- `--force` - Perform database syncing operations
+- `--seed` - Perform seeding operations
+- `--drop` - Include destructive DDL operations
+- `--out <file>` - Output file for SQL statements
+- `--sql` - Use SQL output format
+
+### Examples
+
+```bash
+# Check what would be synced (dry run)
+bknd sync
+
+# Execute sync operations
+bknd sync --force
+
+# Sync and seed database
+bknd sync --force --seed
+
+# Include drop statements
+bknd sync --force --drop
+
+# Export sync SQL to file
+bknd sync --out migration.sql --sql
+```
+
+## secrets
+
+Manage application secrets and environment variables.
+
+```bash
+bknd secrets [options]
+```
+
+### Options
+
+- `-c, --config <config>` - Config file path
+- `--db-url <url>` - Database URL
+- `--template` - Output template without actual secrets
+- `--format <format>` - Output format: `json` or `env` (default: `json`)
+- `--out <file>` - Write output to file
+
+### Examples
+
+```bash
+# Get secrets as JSON
+bknd secrets
+
+# Get secrets as .env format
+bknd secrets --format env
+
+# Generate secrets template
+bknd secrets --template --format env --out .env.example
+
+# Export secrets to .env file
+bknd secrets --format env --out .env
+```
+
+## types
+
+Generate TypeScript type definitions for your Bknd application.
+
+```bash
+bknd types [options]
+```
+
+### Options
+
+- `-c, --config <config>` - Config file path
+- `--db-url <url>` - Database URL
+- `-o, --outfile <file>` - Output file (default: `bknd-types.d.ts`)
+- `--dump` - Dump types to console instead of writing to file
+
+### Examples
+
+```bash
+# Generate types to default file
+bknd types
+
+# Generate types to custom file
+bknd types --outfile src/types/bknd.d.ts
+
+# Preview types in console
+bknd types --dump
+```
+
+## user
+
+Create, update users, or generate authentication tokens.
+
+```bash
+bknd user <action> [options]
+```
+
+### Actions
+
+- `create` - Create a new user
+- `update` - Update an existing user's password
+- `token` - Generate a JWT token for a user
+
+### Options
+
+- `-c, --config <config>` - Config file path
+- `--db-url <url>` - Database URL
+
+### Examples
+
+```bash
+# Create a new user (interactive)
+bknd user create
+
+# Update user password (interactive)
+bknd user update
+
+# Generate token for user (interactive, requires Node.js)
+bknd user token
+```
+
+<Note>
+The `user` command requires auth to be enabled in your configuration. The `token` action requires Node.js and will not work with Bun.
+</Note>
+
+## mcp
+
+Start an MCP (Model Context Protocol) server with stdio transport.
+
+```bash
+bknd mcp [options]
+```
+
+### Options
+
+- `-c, --config <config>` - Config file path
+- `--db-url <url>` - Database URL
+- `--token <token>` - Token to authenticate requests (falls back to `BEARER_TOKEN` env var)
+- `--verbose` - Enable verbose output
+- `--log-level <level>` - Set log level
+- `--force` - Force enable MCP even if disabled in config
+
+### Examples
+
+```bash
+# Start MCP server
+bknd mcp
+
+# Start with verbose output
+bknd mcp --verbose
+
+# Start with custom token
+bknd mcp --token my-secret-token
+
+# Force enable MCP
+bknd mcp --force
+```
+
+<Note>
+The MCP server must be enabled in your configuration unless you use the `--force` flag.
+</Note>
+
+## debug
+
+Debug Bknd internals and inspect configuration.
+
+```bash
+bknd debug <subject>
+```
+
+### Subjects
+
+- `paths` - Display all internal paths and directories
+- `routes` - Display all API routes
+
+### Examples
+
+```bash
+# Debug paths
+bknd debug paths
+
+# Debug routes
+bknd debug routes
+```
+
+## Environment Variables
+
+The CLI automatically loads environment variables from:
+
+- `.env`
+- `.dev.vars`
+
+### Common Environment Variables
+
+- `PORT` - Default port for the server (default: `3000`)
+- `BEARER_TOKEN` - Default bearer token for MCP authentication
+- `TURSO_DB_URL` - Database URL for Turso connections
+- `TURSO_DB_TOKEN` - Auth token for Turso connections

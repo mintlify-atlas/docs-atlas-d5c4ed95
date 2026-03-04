@@ -1,0 +1,164 @@
+---
+title: "Workflows Overview"
+description: "Design and run automated workflows with Bknd's workflow engine"
+icon: "workflow"
+---
+
+## Introduction
+
+Bknd includes a powerful workflow automation system that allows you to design and execute automated workflows. The flows module provides a visual workflow builder and execution engine that can be triggered by HTTP requests or other events.
+
+<Note>
+  The workflow UI integration is coming soon. Currently, workflows are configured via code.
+</Note>
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Visual Workflow Builder" icon="diagram-project">
+    Define workflows with a visual node-based editor (UI coming soon)
+  </Card>
+  <Card title="HTTP Triggers" icon="webhook">
+    Trigger workflows via HTTP endpoints
+  </Card>
+  <Card title="Task Library" icon="boxes-stacked">
+    Built-in tasks for common operations
+  </Card>
+  <Card title="Execution Tracking" icon="chart-line">
+    Monitor workflow execution and debug errors
+  </Card>
+</CardGroup>
+
+## Quick Start
+
+Enable the flows module in your Bknd configuration:
+
+```typescript
+import { createApp } from "bknd";
+
+const app = createApp({
+  modules: {
+    flows: {
+      basepath: "/api/flows",
+      flows: {
+        myWorkflow: {
+          trigger: {
+            type: "http",
+            method: "GET",
+            path: "/hello"
+          },
+          tasks: [
+            {
+              id: "log",
+              type: "log",
+              config: {
+                message: "Hello from workflow!"
+              }
+            }
+          ],
+          connections: []
+        }
+      }
+    }
+  }
+});
+```
+
+## Architecture
+
+The flows system consists of several key components:
+
+### Flow
+
+A Flow represents a complete workflow definition including:
+- **Trigger**: How the workflow is initiated (HTTP, scheduled, event)
+- **Tasks**: Individual operations to perform
+- **Connections**: Links between tasks defining execution order
+
+### Execution
+
+An Execution represents a single run of a workflow:
+- Tracks execution state
+- Captures logs and errors
+- Stores execution results
+
+### Tasks
+
+Tasks are the building blocks of workflows. Each task performs a specific operation like:
+- Making HTTP requests
+- Logging messages
+- Transforming data
+- Database operations
+
+## API Endpoints
+
+The flows module exposes several endpoints:
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/flows` | GET | List all flows |
+| `/api/flows/flow/:name` | GET | Get flow definition |
+| `/api/flows/flow/:name/run` | GET | Execute a flow |
+
+## Configuration
+
+<ParamField path="basepath" type="string" default="/api/flows">
+  Base path for flows API endpoints
+</ParamField>
+
+<ParamField path="flows" type="object" required>
+  Object containing workflow definitions, keyed by workflow name
+</ParamField>
+
+## Example: HTTP-Triggered Workflow
+
+```typescript
+const app = createApp({
+  modules: {
+    flows: {
+      flows: {
+        processWebhook: {
+          trigger: {
+            type: "http",
+            method: "POST",
+            path: "/webhook"
+          },
+          tasks: [
+            {
+              id: "parse",
+              type: "transform",
+              config: {
+                input: "{{ trigger.body }}",
+                transform: "JSON.parse"
+              }
+            },
+            {
+              id: "save",
+              type: "database",
+              config: {
+                operation: "insert",
+                entity: "webhooks",
+                data: "{{ parse.output }}"
+              }
+            }
+          ],
+          connections: [
+            { from: "parse", to: "save" }
+          ]
+        }
+      }
+    }
+  }
+});
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Tasks" icon="cube" href="/flows/tasks">
+    Learn about available tasks and how to use them
+  </Card>
+  <Card title="Automation" icon="robot" href="/flows/automation">
+    Set up automated workflows and scheduling
+  </Card>
+</CardGroup>

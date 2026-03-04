@@ -1,0 +1,566 @@
+---
+title: "App"
+description: "Core application class for creating and managing Bknd applications"
+---
+
+## Overview
+
+The `App` class is the main entry point for Bknd applications. It manages modules, handles configuration, coordinates events, and provides access to all core functionality.
+
+## Creating an App
+
+### createApp
+
+Factory function to create a new Bknd application instance.
+
+```typescript
+import { createApp } from "bknd";
+import { Connection } from "bknd/data";
+
+const app = createApp({
+  connection: new Connection({ url: "postgres://..." }),
+  config: {
+    // module configurations
+  },
+  options: {
+    // app options
+  },
+});
+```
+
+<ParamField path="config" type="CreateAppConfig">
+  Configuration object for the app
+  
+  <Expandable title="properties">
+    <ParamField path="connection" type="Connection | { url: string }" required>
+      Database connection instance or configuration
+    </ParamField>
+    
+    <ParamField path="config" type="PartialRec<ModuleConfigs>">
+      Initial configuration for modules (server, data, auth, media, flows)
+    </ParamField>
+    
+    <ParamField path="options" type="AppOptions">
+      Application-level options
+      
+      <Expandable title="properties">
+        <ParamField path="plugins" type="AppPlugin[]">
+          Array of plugins to extend app functionality
+        </ParamField>
+        
+        <ParamField path="seed" type="(ctx: ModuleBuildContext & { app: App }) => Promise<void>">
+          Function to seed the database on first boot
+        </ParamField>
+        
+        <ParamField path="asyncEventsMode" type="'sync' | 'async' | 'none'" default="async">
+          How to execute async event listeners:
+          - `async`: Execute in background after response
+          - `sync`: Wait for all listeners before response
+          - `none`: Don't execute async listeners
+        </ParamField>
+        
+        <ParamField path="drivers" type="object">
+          Custom driver implementations
+          
+          <Expandable title="properties">
+            <ParamField path="email" type="IEmailDriver">
+              Email driver for sending emails
+            </ParamField>
+            
+            <ParamField path="cache" type="ICacheDriver">
+              Cache driver for caching data
+            </ParamField>
+          </Expandable>
+        </ParamField>
+        
+        <ParamField path="mode" type="'db' | 'code'" default="db">
+          Configuration storage mode:
+          - `db`: Store configuration in database
+          - `code`: Use code-based configuration only
+        </ParamField>
+        
+        <ParamField path="readonly" type="boolean" default={false}>
+          Whether the app should be read-only (no config changes)
+        </ParamField>
+      </Expandable>
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ResponseField name="app" type="App">
+  The created app instance
+</ResponseField>
+
+## App Class
+
+### Constructor
+
+```typescript
+const app = new App(connection, config, options);
+```
+
+<ParamField path="connection" type="Connection" required>
+  Database connection instance
+</ParamField>
+
+<ParamField path="config" type="PartialRec<ModuleConfigs>">
+  Initial module configurations
+</ParamField>
+
+<ParamField path="options" type="AppOptions">
+  Application options (see createApp for details)
+</ParamField>
+
+## Methods
+
+### build
+
+Builds the application, initializing all modules and establishing database connections.
+
+```typescript
+await app.build();
+
+// Force rebuild
+await app.build({ forceBuild: true });
+
+// Build with sync
+await app.build({ sync: true });
+```
+
+<ParamField path="options" type="object">
+  <Expandable title="properties">
+    <ParamField path="sync" type="boolean" default={false}>
+      Whether to sync database schema after build
+    </ParamField>
+    
+    <ParamField path="forceBuild" type="boolean" default={false}>
+      Force rebuild even if already built
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### isBuilt
+
+Check if the app has been built.
+
+```typescript
+if (app.isBuilt()) {
+  // App is ready
+}
+```
+
+<ResponseField name="built" type="boolean">
+  True if the app has been built
+</ResponseField>
+
+### registerAdminController
+
+Registers the admin controller for managing your application.
+
+```typescript
+app.registerAdminController({
+  basepath: "/admin",
+});
+```
+
+<ParamField path="config" type="AdminControllerOptions">
+  <Expandable title="properties">
+    <ParamField path="basepath" type="string" default="/admin">
+      Base path for admin routes
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ResponseField name="app" type="App">
+  Returns the app instance for chaining
+</ResponseField>
+
+### createUser
+
+Create a new user in the auth module.
+
+```typescript
+const user = await app.createUser({
+  email: "user@example.com",
+  password: "securePassword123",
+});
+```
+
+<ParamField path="payload" type="CreateUserPayload" required>
+  <Expandable title="properties">
+    <ParamField path="email" type="string" required>
+      User email address
+    </ParamField>
+    
+    <ParamField path="password" type="string" required>
+      User password
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ResponseField name="user" type="User">
+  The created user object
+</ResponseField>
+
+### getApi
+
+Get a typed API client for making requests to your app.
+
+```typescript
+// Local API client
+const api = app.getApi();
+
+// With custom options
+const api = app.getApi({
+  host: "https://api.example.com",
+  headers: { "X-Custom": "value" },
+});
+
+// From a request context
+const api = app.getApi(request);
+```
+
+<ParamField path="options" type="Request | ApiOptions">
+  Either a Request object or API options
+</ParamField>
+
+<ResponseField name="api" type="Api">
+  Typed API client instance
+</ResponseField>
+
+### getMcpClient
+
+Get an MCP (Model Context Protocol) client for AI integrations.
+
+```typescript
+const mcp = app.getMcpClient();
+```
+
+<ResponseField name="client" type="McpClient">
+  MCP client instance
+</ResponseField>
+
+### getSchema
+
+Get the complete schema for all modules.
+
+```typescript
+const schema = app.getSchema();
+```
+
+<ResponseField name="schema" type="object">
+  Schema definitions for all modules
+</ResponseField>
+
+### toJSON
+
+Serialize the app configuration to JSON.
+
+```typescript
+const config = app.toJSON();
+
+// Include secrets
+const configWithSecrets = app.toJSON(true);
+```
+
+<ParamField path="secrets" type="boolean" default={false}>
+  Whether to include secret values
+</ParamField>
+
+<ResponseField name="config" type="object">
+  Serialized configuration object
+</ResponseField>
+
+### version
+
+Get the current configuration version.
+
+```typescript
+const version = app.version();
+```
+
+<ResponseField name="version" type="number">
+  Current version number
+</ResponseField>
+
+### isReadOnly
+
+Check if the app is in read-only mode.
+
+```typescript
+if (app.isReadOnly()) {
+  // Configuration cannot be changed
+}
+```
+
+<ResponseField name="readonly" type="boolean">
+  True if app is read-only
+</ResponseField>
+
+## Properties
+
+### modules
+
+Access to the module manager.
+
+```typescript
+const modules = app.modules;
+```
+
+<ResponseField name="modules" type="ModuleManager">
+  Module manager instance
+</ResponseField>
+
+### module
+
+Proxy to access individual modules.
+
+```typescript
+const data = app.module.data;
+const auth = app.module.auth;
+const server = app.module.server;
+const media = app.module.media;
+const flows = app.module.flows;
+```
+
+<ResponseField name="module" type="Modules">
+  Proxy object providing access to all modules
+</ResponseField>
+
+### server
+
+Access to the Hono server instance.
+
+```typescript
+const server = app.server;
+```
+
+<ResponseField name="server" type="Hono">
+  Hono server instance
+</ResponseField>
+
+### fetch
+
+Direct fetch function for making requests to the app.
+
+```typescript
+const response = await app.fetch(new Request("http://localhost/api/users"));
+```
+
+<ResponseField name="fetch" type="Hono['fetch']">
+  Fetch function for the app
+</ResponseField>
+
+### em
+
+Access to the EntityManager for database operations.
+
+```typescript
+const em = app.em;
+const users = await em.select("users").execute();
+```
+
+<ResponseField name="em" type="EntityManager">
+  Entity manager instance
+</ResponseField>
+
+### emgr
+
+Access to the EventManager for event handling.
+
+```typescript
+const emgr = app.emgr;
+emgr.on("user-created", async (event) => {
+  console.log("User created:", event.params);
+});
+```
+
+<ResponseField name="emgr" type="EventManager">
+  Event manager instance
+</ResponseField>
+
+### connection
+
+Access to the database connection.
+
+```typescript
+const connection = app.connection;
+```
+
+<ResponseField name="connection" type="Connection">
+  Database connection instance
+</ResponseField>
+
+### mode
+
+Get the current app mode.
+
+```typescript
+const mode = app.mode; // "db" or "code"
+```
+
+<ResponseField name="mode" type="'db' | 'code'">
+  Current app mode
+</ResponseField>
+
+### drivers
+
+Access to registered drivers.
+
+```typescript
+const emailDriver = app.drivers.email;
+const cacheDriver = app.drivers.cache;
+```
+
+<ResponseField name="drivers" type="object">
+  Registered driver instances
+</ResponseField>
+
+## Events
+
+The App class emits several events during its lifecycle.
+
+### AppBuiltEvent
+
+Emitted when the app has been built.
+
+```typescript
+app.emgr.onEvent(App.Events.AppBuiltEvent, async (event) => {
+  console.log("App built", event.params.app);
+});
+```
+
+### AppFirstBoot
+
+Emitted on the first boot of the application.
+
+```typescript
+app.emgr.onEvent(App.Events.AppFirstBoot, async (event) => {
+  console.log("First boot - running migrations");
+});
+```
+
+### AppConfigUpdatedEvent
+
+Emitted when a module's configuration is updated.
+
+```typescript
+app.emgr.onEvent(App.Events.AppConfigUpdatedEvent, async (event) => {
+  console.log(`Config updated for ${event.params.module}`);
+});
+```
+
+### AppRequest
+
+Emitted for every incoming HTTP request.
+
+```typescript
+app.emgr.onEvent(App.Events.AppRequest, async (event) => {
+  console.log("Request:", event.params.request.url);
+});
+```
+
+### AppBeforeResponse
+
+Emitted before sending an HTTP response.
+
+```typescript
+app.emgr.onEvent(App.Events.AppBeforeResponse, async (event) => {
+  console.log("Response:", event.params.response.status);
+});
+```
+
+## Plugins
+
+Plugins extend app functionality through lifecycle hooks.
+
+### Creating a Plugin
+
+```typescript
+import { type AppPlugin } from "bknd";
+
+const myPlugin: AppPlugin = (app) => ({
+  name: "my-plugin",
+  
+  // Optional: Define database schema
+  schema: async () => {
+    // Return entity manager with entities
+  },
+  
+  // Optional: Run before app is built
+  beforeBuild: async () => {
+    console.log("Before build");
+  },
+  
+  // Optional: Run after app is built
+  onBuilt: async () => {
+    console.log("App built");
+  },
+  
+  // Optional: Run when server is initialized
+  onServerInit: async (server) => {
+    server.get("/plugin-route", (c) => c.json({ ok: true }));
+  },
+  
+  // Optional: Run when app boots
+  onBoot: async () => {
+    console.log("App booting");
+  },
+  
+  // Optional: Run on first boot only
+  onFirstBoot: async () => {
+    console.log("First boot - seeding data");
+  },
+});
+
+const app = createApp({
+  connection,
+  options: {
+    plugins: [myPlugin],
+  },
+});
+```
+
+## Example: Full Application
+
+```typescript
+import { createApp } from "bknd";
+import { Connection } from "bknd/data";
+
+const app = createApp({
+  connection: new Connection({
+    url: process.env.DATABASE_URL,
+  }),
+  config: {
+    server: {
+      port: 3000,
+    },
+    auth: {
+      jwt: {
+        secret: process.env.JWT_SECRET,
+      },
+    },
+  },
+  options: {
+    mode: "db",
+    asyncEventsMode: "async",
+    seed: async ({ em, app }) => {
+      // Seed initial data
+      await app.createUser({
+        email: "admin@example.com",
+        password: "admin123",
+      });
+    },
+  },
+});
+
+// Register admin controller
+app.registerAdminController();
+
+// Build the app
+await app.build();
+
+// Start listening
+const port = app.module.server.config.port;
+console.log(`Server running on port ${port}`);
+```

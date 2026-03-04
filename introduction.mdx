@@ -1,0 +1,165 @@
+---
+title: Introduction
+description: Learn about Bknd - a lightweight, portable backend system for building modern applications
+---
+
+Bknd simplifies app development by providing a fully functional visual backend for database management, authentication, media, and workflows. Being lightweight and built on Web Standards, it can be deployed nearly anywhere, including running inside your framework of choice. No more deploying multiple separate services!
+
+## What is Bknd?
+
+Bknd is a general-purpose backend system that implements the primitives almost any backend needs. It's designed to avoid vendor lock-in and architectural limitations by building exclusively on the [WinterTC Minimum Common Web Platform API](https://min-common-api.proposal.wintertc.org/) for universal compatibility.
+
+<Note>
+  All functionality (data, auth, media, flows) is modular and opt-in, and infrastructure access is adapter-based with direct access to underlying drivers, giving you full control without abstractions getting in your way.
+</Note>
+
+## Key Features
+
+Bknd provides four core modules that work seamlessly together:
+
+### Data
+
+Define, query, and control your data with ease. Built on a flexible schema system with full type safety and support for complex relationships.
+
+- Visual schema editor in the admin UI
+- Type-safe queries with automatic TypeScript types
+- Support for SQLite and PostgreSQL databases
+- Full REST API with OpenAPI documentation
+
+### Auth
+
+Easily implement reliable authentication strategies without the complexity.
+
+- Multiple authentication strategies (email/password, OAuth, etc.)
+- JWT-based session management
+- Built-in user management UI
+- Row-level security (RLS) for multi-tenant applications
+
+### Media
+
+Effortlessly manage and serve all your media files with flexible storage options.
+
+- Support for local filesystem, S3, R2, Cloudinary, and more
+- Automatic file uploads with React components
+- Image transformations and optimization
+- CDN-ready architecture
+
+### Flows
+
+Design and run workflows with seamless automation.
+
+- Visual workflow designer
+- Event-driven automation
+- Integration with data and auth modules
+- UI integration coming soon!
+
+## Multi-Runtime Compatibility
+
+Bknd runs anywhere JavaScript runs:
+
+**Runtimes**
+- Node.js 22+
+- Bun 1.0+
+- Deno
+- Browser
+- Cloudflare Workers/Pages
+- Vercel Edge
+- Netlify Functions
+- AWS Lambda
+
+**Databases**
+- SQLite: LibSQL, Node SQLite, Bun SQLite, Cloudflare D1, Durable Objects, SQLocal
+- PostgreSQL: Vanilla Postgres, Supabase, Neon, Xata
+
+**Frameworks**
+- React
+- Next.js
+- React Router
+- Astro
+- SvelteKit
+- Vite
+- Waku
+
+**Storage**
+- AWS S3 and S3-compatible (Tigris, R2, Minio)
+- Cloudflare R2 (binding)
+- Cloudinary
+- Filesystem
+- Origin Private File System (OPFS)
+
+## Use Cases
+
+Bknd is versatile enough for any backend use case:
+
+**Content Management System (CMS)**
+
+Use Bknd as a WordPress alternative, hosted separately or embedded in your frontend.
+
+**AI Agent Backends**
+
+Manage agent state with built-in data persistence, regardless of where it's hosted. Optionally communicate over the integrated MCP server.
+
+**SaaS Products**
+
+Build multi-tenant applications with data isolation (RLS) and user management, with freedom to choose your own database and storage provider.
+
+**Prototypes & MVPs**
+
+Validate ideas quickly without infrastructure overhead. Get a full backend running in seconds.
+
+**API-First Applications**
+
+Build reliable, type-safe backends without vendor lock-in using the integrated TypeScript SDK or REST API with OpenAPI.
+
+**IoT & Embedded Devices**
+
+Deploy where minimal footprint matters. The core backend is around 300 kB gzipped.
+
+## Architecture
+
+The Bknd package is split into four main parts:
+
+| Import | Purpose |
+|--------|--------|
+| `bknd`<br/>`bknd/adapter/*` | Backend including APIs and adapters |
+| `bknd/ui` | Admin UI components for React frameworks |
+| `bknd/client` | TypeScript SDK and React hooks for API endpoints |
+| `bknd/elements` | React components for authentication and media |
+
+<Note>
+  Each part is tree-shakeable and can be used independently, so you only bundle what you need.
+</Note>
+
+## Size
+
+Bknd is designed to be lightweight:
+
+- **Core backend**: ~300 kB gzipped (e.g., deployed as Cloudflare Worker)
+- **Client SDK**: Minimal overhead for API calls
+- **UI components**: Modular and tree-shakeable
+
+The npm package size is larger because it includes the backend, UI components, CLI, and static assets bundled together. Depending on your deployment, you'll only ship what you use.
+
+## Built on Web Standards
+
+Bknd is built exclusively on Web Standards for maximum compatibility:
+
+- Standard `Request` and `Response` objects
+- Fetch API for HTTP requests
+- Web Crypto API for security
+- Compatible with any framework that supports Web Standards
+
+<Warning>
+  Bknd requires Node.js 22.13 or higher due to the native `node:sqlite` module. Please keep in mind that Bknd is still under active development, and full backward compatibility is not guaranteed before reaching v1.0.0.
+</Warning>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get started with Bknd in under 5 minutes
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Bknd in your project
+  </Card>
+</CardGroup>

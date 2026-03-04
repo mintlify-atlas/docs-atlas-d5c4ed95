@@ -1,0 +1,186 @@
+---
+title: "Data Overview"
+description: "Learn about Bknd's data layer for managing entities, queries, and database operations"
+---
+
+## What is the Data Module?
+
+Bknd's data module provides a type-safe, framework-agnostic layer for managing your application's data. It handles entities, relationships, queries, and database operations with full TypeScript support.
+
+### Key Features
+
+<CardGroup cols={2}>
+  <Card title="Type-Safe Entities" icon="database">
+    Define your data schema with full TypeScript inference and validation.
+  </Card>
+  
+  <Card title="Multiple Databases" icon="server">
+    Works with SQLite, PostgreSQL, and other SQL databases via Kysely.
+  </Card>
+  
+  <Card title="Relations" icon="link">
+    Create one-to-one, many-to-one, many-to-many, and polymorphic relations.
+  </Card>
+  
+  <Card title="Auto Migrations" icon="arrows-rotate">
+    Automatically sync your database schema with entity definitions.
+  </Card>
+</CardGroup>
+
+## Quick Example
+
+Here's a complete example of defining entities and querying data:
+
+```typescript
+import { entity, text, number, boolean, em } from "bknd/data";
+
+// Define entities
+const users = entity("users", {
+  name: text().required(),
+  email: text().required(),
+  age: number(),
+});
+
+const posts = entity("posts", {
+  title: text().required(),
+  content: text(),
+  published: boolean(),
+});
+
+// Create entity manager with relations
+const { DB } = em(
+  { users, posts },
+  ({ relation }, entities) => {
+    relation(entities.posts).manyToOne(entities.users, {
+      references: "author",
+    });
+  }
+);
+
+export type { DB };
+```
+
+## Core Concepts
+
+### Entities
+
+Entities represent your data tables. Each entity defines:
+
+- **Fields**: The columns in your table (text, number, date, etc.)
+- **Configuration**: Display names, sorting, validation rules
+- **Type inference**: Full TypeScript types for your data
+
+Learn more in [Entities](/data/entities).
+
+### Relations
+
+Connect entities together with type-safe relations:
+
+- **Many-to-One**: Posts belong to Users
+- **One-to-One**: User has one Profile
+- **Many-to-Many**: Posts have many Tags
+- **Polymorphic**: Comments belong to Posts or Videos
+
+Learn more in [Relations](/data/relations).
+
+### Queries
+
+Query your data with a powerful, type-safe API:
+
+```typescript
+// Find users
+const users = await ctx.data.repo("users").findMany({
+  where: { age: { $gte: 18 } },
+  limit: 10,
+  sort: { by: "name", dir: "asc" },
+});
+
+// Load relations
+const posts = await ctx.data.repo("posts").findMany({
+  with: { author: {} },
+});
+```
+
+Learn more in [Queries](/data/queries).
+
+### Migrations
+
+Bknd automatically keeps your database in sync with your entity definitions. When you add fields or change your schema, migrations are handled automatically.
+
+Learn more in [Migrations](/data/migrations).
+
+## Architecture
+
+The data module is built on three core components:
+
+### EntityManager
+
+The central hub for all data operations. It manages:
+
+- Entity registration
+- Database connections
+- Relation definitions
+- Schema synchronization
+
+### Repository
+
+Handles read operations for a specific entity:
+
+- `findOne()` - Find a single record
+- `findMany()` - Find multiple records
+- `count()` - Count records
+- `exists()` - Check if records exist
+
+### Mutator
+
+Handles write operations for a specific entity:
+
+- `insertOne()` - Create a single record
+- `insertMany()` - Create multiple records
+- `updateOne()` - Update a single record
+- `deleteOne()` - Delete a single record
+
+## Database Support
+
+Bknd supports multiple databases through [Kysely](https://kysely.dev):
+
+- **SQLite**: Built-in support for local and edge databases
+- **PostgreSQL**: Full support for Postgres, including connection pooling
+- **Others**: Any database supported by Kysely can be used
+
+Learn more in [Databases](/data/databases).
+
+## Type Safety
+
+The data module provides full TypeScript inference:
+
+```typescript
+import type { DB } from "./data";
+
+// DB type includes all your entities
+type User = DB["users"];
+// { id: number; name: string; email: string; age?: number }
+
+type Post = DB["posts"];
+// { id: number; title: string; content?: string; published?: boolean }
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Define Entities" icon="table" href="/data/entities">
+    Learn how to define and configure entities.
+  </Card>
+  
+  <Card title="Query Data" icon="magnifying-glass" href="/data/queries">
+    Discover the query API and filtering options.
+  </Card>
+  
+  <Card title="Create Relations" icon="diagram-project" href="/data/relations">
+    Connect your entities with relations.
+  </Card>
+  
+  <Card title="Setup Database" icon="server" href="/data/databases">
+    Configure your database connection.
+  </Card>
+</CardGroup>

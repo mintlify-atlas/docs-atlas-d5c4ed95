@@ -1,0 +1,697 @@
+---
+title: "Web Standards"
+description: "How Bknd leverages Web Standards APIs for maximum portability"
+---
+
+## Why Web Standards?
+
+Bknd is built entirely on Web Standards APIs — the same APIs available in browsers, Node.js, Deno, Bun, Cloudflare Workers, and other modern JavaScript runtimes. This design choice provides several key benefits:
+
+- **Universal compatibility**: Code runs identically across all platforms
+- **No framework lock-in**: Use familiar, standardized APIs
+- **Future-proof**: Standards are stable and well-maintained
+- **Ecosystem integration**: Works seamlessly with standard-compliant libraries
+- **Developer familiarity**: APIs you already know from browser development
+
+## Core Web Standards
+
+Bknd relies on these fundamental Web Standards:
+
+### Request and Response
+
+The foundation of HTTP communication in Bknd uses the standard `Request` and `Response` objects:
+
+```typescript
+import { App } from "bknd";
+
+const app = new App(connection);
+await app.build();
+
+// Standard Request object
+const request = new Request("http://localhost/api/data/users", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer token123"
+  },
+  body: JSON.stringify({
+    email: "user@example.com",
+    name: "John Doe"
+  })
+});
+
+// App.fetch returns a standard Response
+const response = await app.fetch(request);
+
+// Standard Response methods
+const data = await response.json();
+console.log(response.status);      // 200
+console.log(response.ok);          // true
+console.log(response.headers);     // Headers object
+```
+
+**Benefits:**
+
+- Works with any HTTP client that supports standard `fetch`
+- Easy to test with standard tools
+- No need to learn framework-specific request/response objects
+- Compatible with middleware from other frameworks
+
+**Reference:**
+- [Request API](https://developer.mozilla.org/en-US/docs/Web/API/Request)
+- [Response API](https://developer.mozilla.org/en-US/docs/Web/API/Response)
+
+Source: `app/src/App.ts:246`
+
+### Fetch API
+
+Bknd's primary interface is the standard `fetch` function:
+
+```typescript
+// The app.fetch method follows the standard fetch signature
+interface App {
+  fetch(request: Request): Promise<Response>;
+  fetch(url: string, init?: RequestInit): Promise<Response>;
+}
+
+// Use it like standard fetch
+const response = await app.fetch("/api/data/users");
+
+// Or with full Request object
+const response = await app.fetch(
+  new Request("/api/auth/login", {
+    method: "POST",
+    body: formData
+  })
+);
+```
+
+**This enables powerful patterns:**
+
+```typescript
+// Adapter integration is simple
+export default {
+  async fetch(request: Request) {
+    return app.fetch(request);  // Just pass through!
+  }
+};
+
+// Framework integration
+export async function handleRequest(req: FrameworkRequest) {
+  // Convert framework request to standard Request
+  const request = new Request(req.url, {
+    method: req.method,
+    headers: req.headers,
+    body: req.body
+  });
+  
+  return app.fetch(request);
+}
+```
+
+**Reference:**
+- [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API)
+
+Source: `app/src/App.ts:245`
+
+### Headers
+
+Standard `Headers` object for HTTP headers:
+
+```typescript
+// Reading headers from request
+app.emgr.onEvent('app-request', ({ request }) => {
+  const contentType = request.headers.get('Content-Type');
+  const auth = request.headers.get('Authorization');
+  
+  // Headers is iterable
+  for (const [key, value] of request.headers) {
+    console.log(`${key}: ${value}`);
+  }
+});
+
+// Setting headers in response
+app.emgr.onEvent('app-before-response', ({ response }) => {
+  response.headers.set('X-Custom-Header', 'value');
+  response.headers.append('Set-Cookie', 'session=abc');
+});
+```
+
+**Standard methods:**
+
+- `get(name)`: Get header value
+- `set(name, value)`: Set header
+- `append(name, value)`: Add additional value
+- `delete(name)`: Remove header
+- `has(name)`: Check if header exists
+
+**Reference:**
+- [Headers API](https://developer.mozilla.org/en-US/docs/Web/API/Headers)
+
+Source: `app/src/App.ts:349`
+
+### URL and URLSearchParams
+
+Standard URL parsing and manipulation:
+
+```typescript
+// URL parsing
+const request = new Request("https://api.example.com/users?page=2&limit=10");
+const url = new URL(request.url);
+
+console.log(url.pathname);     // "/users"
+console.log(url.hostname);     // "api.example.com"
+console.log(url.protocol);     // "https:"
+
+// URLSearchParams for query strings
+const params = url.searchParams;
+console.log(params.get('page'));   // "2"
+console.log(params.get('limit'));  // "10"
+
+// Building URLs
+const apiUrl = new URL('/api/data/users', 'http://localhost:3000');
+apiUrl.searchParams.set('filter', 'active');
+apiUrl.searchParams.set('sort', 'created_at');
+
+const response = await app.fetch(apiUrl.toString());
+```
+
+**Benefits:**
+
+- Safe URL construction
+- Automatic encoding/decoding
+- Query parameter manipulation
+- Path and origin parsing
+
+**Reference:**
+- [URL API](https://developer.mozilla.org/en-US/docs/Web/API/URL)
+- [URLSearchParams](https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams)
+
+### FormData
+
+Standard form data handling for file uploads:
+
+```typescript
+// Client-side: Creating FormData
+const formData = new FormData();
+formData.append('file', fileBlob, 'photo.jpg');
+formData.append('title', 'My Photo');
+formData.append('tags', 'vacation');
+formData.append('tags', 'beach');
+
+const response = await fetch('/api/media/upload', {
+  method: 'POST',
+  body: formData  // Browser handles multipart encoding
+});
+
+// Server-side: Reading FormData
+const formData = await request.formData();
+const file = formData.get('file') as File;
+const title = formData.get('title') as string;
+const tags = formData.getAll('tags');  // ["vacation", "beach"]
+
+console.log(file.name);     // "photo.jpg"
+console.log(file.size);     // File size in bytes
+console.log(file.type);     // "image/jpeg"
+```
+
+**Reference:**
+- [FormData API](https://developer.mozilla.org/en-US/docs/Web/API/FormData)
+
+### Streams
+
+Standard Streams API for handling large data:
+
+```typescript
+// Streaming response
+const stream = new ReadableStream({
+  async start(controller) {
+    const data = await fetchLargeDataset();
+    for (const chunk of data) {
+      controller.enqueue(encoder.encode(JSON.stringify(chunk) + '\n'));
+    }
+    controller.close();
+  }
+});
+
+return new Response(stream, {
+  headers: {
+    'Content-Type': 'application/x-ndjson',
+    'Transfer-Encoding': 'chunked'
+  }
+});
+
+// Reading streams
+const response = await app.fetch('/api/data/export');
+const reader = response.body?.getReader();
+
+while (true) {
+  const { done, value } = await reader.read();
+  if (done) break;
+  processChunk(value);
+}
+```
+
+**Use cases:**
+
+- Large file downloads
+- Server-sent events
+- Streaming database queries
+- Progressive data processing
+
+**Reference:**
+- [Streams API](https://developer.mozilla.org/en-US/docs/Web/API/Streams_API)
+
+### Blob and File
+
+Standard file handling:
+
+```typescript
+// File objects (from FormData)
+const file = formData.get('upload') as File;
+console.log(file.name);           // "document.pdf"
+console.log(file.type);           // "application/pdf"
+console.log(file.size);           // 1024000
+console.log(file.lastModified);   // 1640000000000
+
+// Read file contents
+const buffer = await file.arrayBuffer();
+const text = await file.text();
+const blob = file.slice(0, 100);  // First 100 bytes
+
+// Create blobs
+const blob = new Blob(
+  [JSON.stringify(data, null, 2)],
+  { type: 'application/json' }
+);
+
+return new Response(blob, {
+  headers: {
+    'Content-Type': 'application/json',
+    'Content-Disposition': 'attachment; filename="data.json"'
+  }
+});
+```
+
+**Reference:**
+- [Blob API](https://developer.mozilla.org/en-US/docs/Web/API/Blob)
+- [File API](https://developer.mozilla.org/en-US/docs/Web/API/File)
+
+### TextEncoder and TextDecoder
+
+Standard text encoding/decoding:
+
+```typescript
+// Encoding text to bytes
+const encoder = new TextEncoder();
+const bytes = encoder.encode('Hello, World!');
+
+// Decoding bytes to text
+const decoder = new TextDecoder();
+const text = decoder.decode(bytes);
+
+// Useful for streaming
+const stream = new ReadableStream({
+  start(controller) {
+    const encoder = new TextEncoder();
+    controller.enqueue(encoder.encode('chunk 1\n'));
+    controller.enqueue(encoder.encode('chunk 2\n'));
+    controller.close();
+  }
+});
+```
+
+**Reference:**
+- [TextEncoder](https://developer.mozilla.org/en-US/docs/Web/API/TextEncoder)
+- [TextDecoder](https://developer.mozilla.org/en-US/docs/Web/API/TextDecoder)
+
+### Crypto
+
+Standard Web Crypto API for security:
+
+```typescript
+// Generate random IDs
+const id = crypto.randomUUID();
+// "550e8400-e29b-41d4-a716-446655440000"
+
+// Generate random bytes
+const array = new Uint8Array(32);
+crypto.getRandomValues(array);
+
+// Hashing
+const data = new TextEncoder().encode('password');
+const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+const hashArray = Array.from(new Uint8Array(hashBuffer));
+const hashHex = hashArray
+  .map(b => b.toString(16).padStart(2, '0'))
+  .join('');
+
+// Encryption
+const key = await crypto.subtle.generateKey(
+  { name: 'AES-GCM', length: 256 },
+  true,
+  ['encrypt', 'decrypt']
+);
+
+const iv = crypto.getRandomValues(new Uint8Array(12));
+const encrypted = await crypto.subtle.encrypt(
+  { name: 'AES-GCM', iv },
+  key,
+  data
+);
+```
+
+Bknd uses crypto internally for:
+- Session tokens
+- Password hashing
+- API keys
+- File checksums
+
+**Reference:**
+- [Web Crypto API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API)
+
+Source: `app/src/App.ts:117` (UUID generation)
+
+## Framework Integration
+
+Because Bknd uses Web Standards, it integrates seamlessly with any framework that supports standard Request/Response:
+
+### Hono Integration
+
+Bknd uses [Hono](https://hono.dev/) internally as its router:
+
+```typescript
+import { Hono } from 'hono';
+
+const app = new App(connection);
+await app.build();
+
+// Hono is the internal server
+const server = app.server;  // Hono instance
+
+// Add custom routes
+server.get('/custom', (c) => {
+  return c.json({ message: 'Custom route' });
+});
+
+// Use Hono middleware
+import { logger } from 'hono/logger';
+server.use('*', logger());
+```
+
+Hono itself is built on Web Standards, making it a perfect fit.
+
+Source: `app/src/modules/ModuleManager.ts:177`
+
+### Middleware Compatibility
+
+Any middleware that works with standard Request/Response works with Bknd:
+
+```typescript
+// Generic Web Standards middleware
+async function authMiddleware(
+  request: Request,
+  next: () => Promise<Response>
+): Promise<Response> {
+  const token = request.headers.get('Authorization');
+  
+  if (!token) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+  
+  // Validate token...
+  const response = await next();
+  return response;
+}
+
+// Use with Bknd
+app.server.use('*', async (c, next) => {
+  return authMiddleware(c.req.raw, () => next().then(() => c.res));
+});
+```
+
+### Service Worker Compatibility
+
+Bknd's fetch-based API makes it compatible with Service Workers:
+
+```typescript
+// service-worker.js
+import { App } from 'bknd';
+import { sqlite } from 'bknd/adapter/sqlite';
+
+const app = new App(
+  sqlite({ url: 'indexeddb://app.db' }),
+  config
+);
+
+self.addEventListener('fetch', (event) => {
+  // Handle API requests with Bknd
+  if (event.request.url.includes('/api/')) {
+    event.respondWith(app.fetch(event.request));
+  }
+});
+```
+
+This enables offline-first applications with a full backend in the browser!
+
+## Event System Standards
+
+Bknd's event system follows the standard EventTarget pattern:
+
+```typescript
+// Events extend standard Event class
+class AppRequest extends Event {
+  constructor(public data: { app: App; request: Request }) {
+    super('app-request');
+  }
+}
+
+// Listen to events
+app.emgr.onEvent(AppRequest, async ({ request }) => {
+  console.log('Request:', request.url);
+});
+```
+
+Source: `app/src/App.ts:57`
+
+## Standard Patterns
+
+Bknd encourages standard JavaScript patterns:
+
+### Promises and Async/Await
+
+```typescript
+// All async operations use standard Promises
+const app = new App(connection);
+await app.build();
+
+const user = await app.createUser({ email, password });
+const posts = await app.module.data.em.repo('posts').findMany();
+```
+
+### Standard Error Handling
+
+```typescript
+// Errors are standard Error objects
+try {
+  const response = await app.fetch(request);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const data = await response.json();
+} catch (error) {
+  if (error instanceof Error) {
+    console.error(error.message);
+    console.error(error.stack);
+  }
+}
+```
+
+### Standard JSON
+
+```typescript
+// JSON serialization uses standard methods
+const config = app.toJSON();
+const json = JSON.stringify(config);
+
+// JSON parsing
+const parsed = JSON.parse(json);
+```
+
+## TypeScript and Standards
+
+Bknd's TypeScript definitions align with standard Web APIs:
+
+```typescript
+// Standard DOM types work
+import type { Request, Response, Headers } from '@cloudflare/workers-types';
+
+// Or from lib.dom.d.ts in Node
+const request: Request = new Request('http://localhost');
+const headers: Headers = new Headers();
+```
+
+No need for custom type definitions or framework-specific types.
+
+## Testing with Standards
+
+Standard APIs make testing straightforward:
+
+```typescript
+import { describe, it, expect } from 'vitest';
+import { App } from 'bknd';
+
+describe('API Tests', () => {
+  it('should create user', async () => {
+    const app = new App(connection);
+    await app.build();
+    
+    // Use standard Request/Response
+    const request = new Request('http://localhost/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'test@example.com',
+        password: 'password123'
+      })
+    });
+    
+    const response = await app.fetch(request);
+    
+    // Standard assertions
+    expect(response.ok).toBe(true);
+    expect(response.status).toBe(201);
+    
+    const data = await response.json();
+    expect(data.email).toBe('test@example.com');
+  });
+});
+```
+
+No mocking required — just standard objects!
+
+## Benefits of Web Standards
+
+### 1. Write Once, Run Anywhere
+
+```typescript
+// Same code works in:
+// - Node.js
+// - Bun
+// - Deno
+// - Cloudflare Workers
+// - Browser
+// - Service Workers
+// - Any standards-compliant runtime
+
+const app = new App(connection);
+const response = await app.fetch(request);
+```
+
+### 2. No Learning Curve
+
+If you know browser APIs, you know Bknd:
+
+```typescript
+// Same fetch you use in frontend
+const response = await fetch('/api/users');
+
+// Same Request/Response objects
+const request = new Request(url, { method: 'POST' });
+
+// Same Headers manipulation
+response.headers.get('Content-Type');
+```
+
+### 3. Library Compatibility
+
+Standard-compliant libraries work out of the box:
+
+```typescript
+// Use any HTTP client
+import axios from 'axios';
+import { ofetch } from 'ofetch';
+import wretch from 'wretch';
+
+// They all work with Bknd
+const response = await ofetch('/api/users', {
+  baseURL: 'http://localhost:3000'
+});
+```
+
+### 4. Future Proof
+
+Web Standards evolve slowly and maintain backward compatibility:
+
+- Standards are designed for long-term stability
+- Browser compatibility drives careful evolution
+- Polyfills available for older runtimes
+- No framework upgrade treadmill
+
+### 5. Better Tooling
+
+Standard APIs have excellent tooling support:
+
+- TypeScript definitions in lib.dom.d.ts
+- IDE autocomplete and IntelliSense
+- Chrome DevTools integration
+- Standard debugging tools
+
+## Limitations and Workarounds
+
+### Platform Differences
+
+While Web Standards are consistent, platforms may have limitations:
+
+```typescript
+// Check platform capabilities
+if (typeof ReadableStream !== 'undefined') {
+  // Use streaming
+} else {
+  // Fallback to buffering
+}
+
+// Or check Connection features
+if (connection.supports('batching')) {
+  await connection.executeBatch(queries);
+} else {
+  for (const query of queries) {
+    await connection.executeQuery(query);
+  }
+}
+```
+
+Source: `app/src/data/connection/Connection.ts:135`
+
+### Polyfills
+
+For older runtimes, use standard polyfills:
+
+```typescript
+// Polyfill fetch if needed
+import 'cross-fetch/polyfill';
+
+// Polyfill crypto
+import { webcrypto } from 'node:crypto';
+globalThis.crypto = webcrypto as any;
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Architecture" icon="sitemap" href="/concepts/architecture">
+    Learn about Bknd's architecture
+  </Card>
+  
+  <Card title="Adapters" icon="plug" href="/concepts/adapters">
+    Understand platform adapters
+  </Card>
+  
+  <Card title="MDN Web APIs" icon="book" href="https://developer.mozilla.org/en-US/docs/Web/API">
+    Explore Web Standards documentation
+  </Card>
+  
+  <Card title="Testing" icon="flask" href="/concepts/web-standards">
+    Learn how to test Bknd apps
+  </Card>
+</CardGroup>

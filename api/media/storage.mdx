@@ -1,0 +1,349 @@
+---
+title: Storage
+description: Core storage class for managing file uploads, downloads, and deletions
+---
+
+The `Storage` class is the main interface for file operations in Bknd. It wraps a `StorageAdapter` and provides a unified API for uploading, retrieving, and managing files across different storage backends.
+
+## Constructor
+
+Creates a new Storage instance with the specified adapter and configuration.
+
+```typescript
+new Storage(
+  adapter: StorageAdapter,
+  config?: Partial<StorageConfig>,
+  emgr?: EventManager<any>
+)
+```
+
+<ParamField path="adapter" type="StorageAdapter" required>
+  The storage adapter to use (e.g., S3, Cloudinary)
+</ParamField>
+
+<ParamField path="config" type="StorageConfig">
+  Optional configuration for storage behavior
+  
+  <Expandable title="properties">
+    <ParamField path="body_max_size" type="number">
+      Maximum allowed file size in bytes. If not specified or less than 1, no limit is enforced.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="emgr" type="EventManager">
+  Optional event manager for emitting storage events. If not provided, a new EventManager is created.
+</ParamField>
+
+## Methods
+
+### uploadFile
+
+Uploads a file to storage and returns metadata about the uploaded file.
+
+```typescript
+await storage.uploadFile(
+  file: ReadableStream | File,
+  name: string,
+  noEmit?: boolean
+): Promise<FileUploadedEventData>
+```
+
+<ParamField path="file" type="ReadableStream | File" required>
+  The file to upload. Can be a browser File object or a ReadableStream.
+</ParamField>
+
+<ParamField path="name" type="string" required>
+  The name/key to store the file under, including extension.
+</ParamField>
+
+<ParamField path="noEmit" type="boolean" default={false}>
+  If true, suppresses the `file-uploaded` event from being emitted.
+</ParamField>
+
+<ResponseField name="name" type="string">
+  The stored filename/key
+</ResponseField>
+
+<ResponseField name="meta" type="FileMeta">
+  File metadata
+  
+  <Expandable title="properties">
+    <ResponseField name="type" type="string">
+      MIME type of the file (e.g., "image/jpeg")
+    </ResponseField>
+    
+    <ResponseField name="size" type="number">
+      File size in bytes
+    </ResponseField>
+    
+    <ResponseField name="width" type="number" optional>
+      Image width in pixels (only for images)
+    </ResponseField>
+    
+    <ResponseField name="height" type="number" optional>
+      Image height in pixels (only for images)
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="etag" type="string">
+  Entity tag returned by the storage adapter, useful for caching
+</ResponseField>
+
+<ResponseField name="file" type="ReadableStream | File">
+  The original file object that was uploaded
+</ResponseField>
+
+<ResponseField name="state" type="object">
+  Additional state information
+  
+  <Expandable title="properties">
+    <ResponseField name="name" type="string">
+      The stored filename
+    </ResponseField>
+    
+    <ResponseField name="path" type="string">
+      The full path to the stored file
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example:**
+
+```typescript
+const result = await storage.uploadFile(
+  file,
+  'images/profile-123.jpg'
+);
+
+console.log(result.meta.type); // "image/jpeg"
+console.log(result.meta.size); // 245632
+console.log(result.meta.width); // 1920
+console.log(result.meta.height); // 1080
+```
+
+### deleteFile
+
+Deletes a file from storage.
+
+```typescript
+await storage.deleteFile(name: string): Promise<void>
+```
+
+<ParamField path="name" type="string" required>
+  The name/key of the file to delete
+</ParamField>
+
+**Example:**
+
+```typescript
+await storage.deleteFile('images/profile-123.jpg');
+```
+
+### fileExists
+
+Checks if a file exists in storage.
+
+```typescript
+await storage.fileExists(name: string): Promise<boolean>
+```
+
+<ParamField path="name" type="string" required>
+  The name/key of the file to check
+</ParamField>
+
+<ResponseField name="exists" type="boolean">
+  Returns `true` if the file exists, `false` otherwise
+</ResponseField>
+
+**Example:**
+
+```typescript
+const exists = await storage.fileExists('images/profile-123.jpg');
+if (exists) {
+  console.log('File found!');
+}
+```
+
+### objectMetadata
+
+Retrieves metadata about a stored file without downloading it.
+
+```typescript
+await storage.objectMetadata(key: string): Promise<FileMeta>
+```
+
+<ParamField path="key" type="string" required>
+  The name/key of the file
+</ParamField>
+
+<ResponseField name="type" type="string">
+  MIME type of the file
+</ResponseField>
+
+<ResponseField name="size" type="number">
+  File size in bytes
+</ResponseField>
+
+<ResponseField name="width" type="number" optional>
+  Image width in pixels (only for images)
+</ResponseField>
+
+<ResponseField name="height" type="number" optional>
+  Image height in pixels (only for images)
+</ResponseField>
+
+**Example:**
+
+```typescript
+const meta = await storage.objectMetadata('images/profile-123.jpg');
+console.log(`File size: ${meta.size} bytes`);
+console.log(`MIME type: ${meta.type}`);
+```
+
+### getAdapter
+
+Returns the underlying storage adapter instance.
+
+```typescript
+storage.getAdapter(): StorageAdapter
+```
+
+<ResponseField name="adapter" type="StorageAdapter">
+  The storage adapter instance (e.g., StorageS3Adapter, StorageCloudinaryAdapter)
+</ResponseField>
+
+**Example:**
+
+```typescript
+const adapter = storage.getAdapter();
+console.log(adapter.getName()); // "s3" or "cloudinary"
+```
+
+### getConfig
+
+Returns the current storage configuration.
+
+```typescript
+storage.getConfig(): StorageConfig
+```
+
+<ResponseField name="config" type="StorageConfig">
+  The storage configuration object
+  
+  <Expandable title="properties">
+    <ResponseField name="body_max_size" type="number | undefined">
+      Maximum file size in bytes, or undefined if no limit
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example:**
+
+```typescript
+const config = storage.getConfig();
+if (config.body_max_size) {
+  console.log(`Max file size: ${config.body_max_size} bytes`);
+}
+```
+
+## Events
+
+The Storage class emits events that you can listen to for file operations.
+
+### file-uploaded
+
+Emitted when a file is successfully uploaded.
+
+```typescript
+storage.emgr.on('file-uploaded', (event) => {
+  console.log(`File uploaded: ${event.params.name}`);
+  console.log(`Size: ${event.params.meta.size} bytes`);
+});
+```
+
+**Event Data:**
+
+<ResponseField name="name" type="string">
+  The stored filename
+</ResponseField>
+
+<ResponseField name="meta" type="FileMeta">
+  File metadata including type, size, and dimensions
+</ResponseField>
+
+<ResponseField name="etag" type="string">
+  Entity tag from the storage adapter
+</ResponseField>
+
+<ResponseField name="file" type="ReadableStream | File">
+  The original file object
+</ResponseField>
+
+<ResponseField name="state" type="object">
+  Additional state information with name and path
+</ResponseField>
+
+### file-deleted
+
+Emitted when a file is deleted.
+
+```typescript
+storage.emgr.on('file-deleted', (event) => {
+  console.log(`File deleted: ${event.params.name}`);
+});
+```
+
+**Event Data:**
+
+<ResponseField name="name" type="string">
+  The name of the deleted file
+</ResponseField>
+
+## Types
+
+### FileListObject
+
+Represents a file in a list of stored files.
+
+```typescript
+type FileListObject = {
+  key: string;
+  last_modified: Date;
+  size: number;
+}
+```
+
+### FileMeta
+
+Metadata about a file.
+
+```typescript
+type FileMeta = {
+  type: string;
+  size: number;
+  width?: number;
+  height?: number;
+}
+```
+
+### FileBody
+
+Valid file input types for upload.
+
+```typescript
+type FileBody = ReadableStream | File
+```
+
+### FileUploadPayload
+
+Data returned from a file upload operation.
+
+```typescript
+type FileUploadPayload = {
+  name: string;
+  meta: FileMeta;
+  etag: string;
+}
+```

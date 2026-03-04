@@ -1,0 +1,275 @@
+---
+title: "bknd create"
+description: "Create a new Bknd project from templates"
+---
+
+The `create` command scaffolds a new Bknd project from pre-built templates for various frameworks and runtimes.
+
+## Usage
+
+```bash
+bknd create [options]
+```
+
+## Options
+
+<ParamField path="-i, --integration" type="string">
+  Integration to use. Skips the interactive integration selection.
+  
+  **Runtime options:** `node`, `bun`, `cloudflare`, `deno`, `aws`
+  
+  **Framework options:** `nextjs`, `react-router`, `astro`
+</ParamField>
+
+<ParamField path="-t, --template" type="string">
+  Template key to use. Skips all interactive prompts and uses the specified template directly.
+</ParamField>
+
+<ParamField path="-d, --dir" type="string" default="./">
+  Directory to create the project in.
+</ParamField>
+
+<ParamField path="-c, --clean" type="boolean">
+  Clean the destination directory if it exists. Without this flag, you'll be prompted if the directory exists.
+</ParamField>
+
+<ParamField path="-y, --yes" type="boolean">
+  Use defaults and skip all skippable prompts. Useful for automated setups.
+</ParamField>
+
+## Available Templates
+
+Templates are organized by integration type:
+
+### Runtime Templates
+
+<CardGroup cols={2}>
+  <Card title="Node.js" icon="node-js">
+    Standalone Bknd backend for Node.js environments
+  </Card>
+  <Card title="Bun" icon="b">
+    Optimized for Bun runtime with faster performance
+  </Card>
+  <Card title="Cloudflare Workers" icon="cloudflare">
+    Deploy to Cloudflare's edge network
+  </Card>
+  <Card title="Deno" icon="d">
+    Secure TypeScript runtime on Deno
+  </Card>
+  <Card title="AWS Lambda" icon="aws">
+    Serverless deployment on AWS
+  </Card>
+</CardGroup>
+
+### Framework Templates
+
+<CardGroup cols={2}>
+  <Card title="Next.js" icon="react">
+    Full-stack Next.js with Bknd integration
+  </Card>
+  <Card title="React Router" icon="react">
+    React Router v7 with Bknd backend
+  </Card>
+  <Card title="Astro" icon="a">
+    Astro static site with Bknd API
+  </Card>
+</CardGroup>
+
+## Interactive Mode
+
+When you run `bknd create` without options, you'll be guided through an interactive setup:
+
+1. **Directory selection** - Where to create your project
+2. **Clean confirmation** - Whether to clean existing directory (if it exists)
+3. **Integration type** - Choose between Runtime or Framework
+4. **Integration selection** - Pick specific runtime or framework
+5. **Template selection** - Choose template (if multiple available)
+6. **Dependency installation** - Confirm whether to install dependencies
+
+## Examples
+
+### Interactive Setup
+
+Start the interactive wizard:
+
+```bash
+bknd create
+```
+
+You'll be prompted for:
+- Project directory
+- Integration type (Runtime vs Framework)
+- Specific integration
+- Whether to install dependencies
+
+### Create Node.js Project
+
+```bash
+bknd create --integration node --dir my-backend
+```
+
+### Create Next.js Project
+
+```bash
+bknd create --integration nextjs --dir my-app
+```
+
+### Use Specific Template
+
+If you know the exact template key:
+
+```bash
+bknd create --template nextjs-basic --dir my-nextjs-app
+```
+
+### Non-Interactive Mode
+
+Skip all prompts and use defaults:
+
+```bash
+bknd create --integration bun --dir my-bun-app --yes
+```
+
+This will:
+- Create project in `my-bun-app/`
+- Use Bun integration
+- Skip installation prompt
+- Use default settings
+
+### Clean Existing Directory
+
+```bash
+bknd create --integration node --dir existing-dir --clean
+```
+
+### Create Without Installing Dependencies
+
+Use `--yes` to skip prompts, then manually install later:
+
+```bash
+bknd create --integration node --dir my-app --yes
+cd my-app
+npm install
+```
+
+## What Happens During Creation
+
+1. **Template Download** - Downloads the selected template from the Bknd repository
+2. **Package Update** - Updates Bknd packages to match your CLI version
+3. **Package.json Update** - Sets the project name based on directory
+4. **Dependency Installation** - Installs npm dependencies (if confirmed)
+5. **Post-Install Setup** - Runs template-specific setup tasks
+
+## Template Structure
+
+Each template includes:
+
+- Pre-configured Bknd setup
+- Framework-specific configuration
+- Example code and components
+- README with getting started instructions
+- Package dependencies
+
+## Version Tagging
+
+By default, templates are downloaded at the version matching your CLI:
+
+```bash
+# CLI v1.2.3 will download templates from #v1.2.3
+bknd create
+```
+
+You can override this with the `cli_create_ref` environment variable (for development):
+
+```bash
+cli_create_ref=main bknd create
+```
+
+## After Creation
+
+Once your project is created:
+
+1. Navigate to your project:
+   ```bash
+   cd my-app
+   ```
+
+2. Start the development server:
+   ```bash
+   npm run dev
+   # or
+   bknd run
+   ```
+
+3. Check the README for template-specific instructions
+
+## Common Workflows
+
+### Quick Start for Testing
+
+```bash
+bknd create --integration node --dir test-app --yes --memory
+cd test-app
+bknd run
+```
+
+### Production Setup
+
+```bash
+bknd create --integration cloudflare --dir my-production-app
+cd my-production-app
+# Configure environment variables
+cp .env.example .env
+# Deploy
+npm run deploy
+```
+
+### Framework Integration
+
+```bash
+bknd create --integration nextjs --dir my-fullstack-app
+cd my-fullstack-app
+npm run dev
+```
+
+## Troubleshooting
+
+### Template Download Fails
+
+If template download fails, check:
+- Your internet connection
+- GitHub access (templates are hosted on GitHub)
+- Try again with a stable connection
+
+### Directory Already Exists
+
+Use `--clean` to remove existing contents:
+
+```bash
+bknd create --integration node --dir my-app --clean
+```
+
+### Installation Fails
+
+Skip automatic installation and install manually:
+
+```bash
+bknd create --integration node --dir my-app
+# Answer 'No' to installation prompt
+cd my-app
+npm install
+```
+
+## Notes
+
+<Tip>
+  Use `--yes` flag for CI/CD pipelines and automated setups to skip all interactive prompts.
+</Tip>
+
+<Note>
+  Templates are versioned with the CLI. Using CLI version `1.2.3` will download templates from the `v1.2.3` tag.
+</Note>
+
+<Warning>
+  The `--clean` flag will permanently delete all contents of the target directory. Use with caution.
+</Warning>

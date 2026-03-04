@@ -1,80 +1,291 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quickstart
+description: Get your backend up and running in 5 minutes
+icon: "rocket"
 ---
 
-## Get started in three steps
+## Quick Start with CLI
 
-Get your documentation site running locally and make your first customization.
+The fastest way to get started is using the Bknd CLI:
 
-### Step 1: Set up your local environment
+```bash
+npx bknd run
+```
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
+This command:
+- Creates an in-memory SQLite database
+- Starts the backend server on port 3000
+- Opens the admin UI at `http://localhost:3000/ui`
+
+<Tip>
+  The admin UI allows you to visually manage your data, configure authentication, and set up media storage without writing any code.
+</Tip>
+
+## Create Your First Backend
+
+<Steps>
+  <Step title="Install Bknd">
+    Install Bknd in your project:
     
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
+    <CodeGroup>
+    ```bash npm
+    npm install bknd
+    ```
+    ```bash yarn
+    yarn add bknd
+    ```
+    ```bash pnpm
+    pnpm add bknd
+    ```
+    ```bash bun
+    bun add bknd
+    ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Create a Server">
+    Create a simple backend server using Node.js:
     
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 2: Deploy your changes
-
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
+    ```typescript index.ts
+    import { serve } from "bknd/adapter/node";
     
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    serve();
+    ```
+    
+    Or with Bun:
+    
+    ```typescript index.ts
+    import { serve } from "bknd/adapter/bun";
+    
+    serve();
+    ```
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Run the Server">
+    Start your backend:
+    
+    ```bash
+    node index.ts
+    ```
+    
+    Your backend is now running at:
+    - API: `http://localhost:3000/api`
+    - Admin UI: `http://localhost:3000/ui`
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Configure Your Backend">
+    Open the admin UI in your browser and:
+    
+    1. **Define your data schema** - Create entities (tables) and fields
+    2. **Set up authentication** - Configure auth providers
+    3. **Configure storage** - Set up media file storage
+    
+    All configuration is saved automatically and can be exported as code.
+  </Step>
+</Steps>
 
-### Step 3: Go live
+## Create a Backend with Configuration
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+For more control, configure your backend in code:
 
-## Next steps
+```typescript index.ts
+import { createApp } from "bknd";
+import { entity, text, number } from "bknd";
 
-Now that you have your docs running, explore these key features:
+const app = await createApp({
+  modules: {
+    data: {
+      entities: {
+        todos: entity({
+          fields: {
+            title: text().notNull(),
+            completed: boolean().default(false),
+            priority: number().default(1)
+          }
+        })
+      }
+    },
+    auth: {
+      strategies: [
+        {
+          type: "password",
+          hash: "bcrypt"
+        }
+      ]
+    },
+    media: {
+      storage: {
+        adapter: "filesystem",
+        config: {
+          path: "./uploads"
+        }
+      }
+    }
+  }
+});
 
-<CardGroup cols={2}>
+await app.build();
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+// Access the API
+const api = app.getApi();
+```
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+## Framework Integration
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+Integrate Bknd with your favorite framework:
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
+### Next.js
 
-</CardGroup>
+```typescript app/api/[[...bknd]]/route.ts
+import { handler } from "bknd/adapter/nextjs";
+
+const { GET, POST, PUT, DELETE, PATCH } = handler();
+
+export { GET, POST, PUT, DELETE, PATCH };
+```
+
+### React Router
+
+```typescript app/routes/api.$.ts
+import { handler } from "bknd/adapter/react-router";
+
+export const loader = handler();
+export const action = handler();
+```
+
+### Astro
+
+```typescript src/pages/api/[...bknd].ts
+import { handler } from "bknd/adapter/astro";
+
+export const ALL = handler();
+```
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  See the [Frameworks](/frameworks/nextjs) section for detailed integration guides.
 </Note>
+
+## Using the REST API
+
+Once your backend is running, you can interact with it using the REST API:
+
+### Create Data
+
+```bash
+curl -X POST http://localhost:3000/api/data/entity/todos \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Learn Bknd", "completed": false, "priority": 1}'
+```
+
+### Query Data
+
+```bash
+curl http://localhost:3000/api/data/entity/todos
+```
+
+### Update Data
+
+```bash
+curl -X PATCH http://localhost:3000/api/data/entity/todos/1 \
+  -H "Content-Type: application/json" \
+  -d '{"completed": true}'
+```
+
+## Using the TypeScript SDK
+
+For a type-safe experience, use the client SDK:
+
+```typescript
+import { Api } from "bknd/client";
+
+const api = new Api({ host: "http://localhost:3000" });
+
+// Create
+const { data: todo } = await api.data.createOne("todos", {
+  title: "Learn Bknd",
+  completed: false,
+  priority: 1
+});
+
+// Read
+const { data: todos } = await api.data.readMany("todos");
+
+// Update
+await api.data.updateOne("todos", todo.id, {
+  completed: true
+});
+
+// Delete
+await api.data.deleteOne("todos", todo.id);
+```
+
+## React Hooks
+
+Use React hooks for seamless integration:
+
+```tsx
+import { useEntityQuery } from "bknd/client";
+
+function TodoList() {
+  const { data: todos, mutate } = useEntityQuery("todos");
+  
+  const addTodo = async (title: string) => {
+    await mutate.createOne({ title, completed: false });
+  };
+  
+  return (
+    <div>
+      {todos?.map(todo => (
+        <div key={todo.id}>
+          <input
+            type="checkbox"
+            checked={todo.completed}
+            onChange={() => mutate.updateOne(todo.id, {
+              completed: !todo.completed
+            })}
+          />
+          {todo.title}
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+## Seed Data
+
+Add initial data to your backend:
+
+```typescript
+const app = await createApp({
+  modules: {
+    data: {
+      entities: { /* ... */ },
+      seed: async (em) => {
+        await em.mutator("todos").insertMany([
+          { title: "Learn Bknd", completed: false, priority: 1 },
+          { title: "Build something awesome", completed: false, priority: 2 },
+          { title: "Deploy to production", completed: false, priority: 3 }
+        ]);
+      }
+    }
+  }
+});
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Installation Guide" icon="download" href="/installation">
+    Learn about all installation options and framework integrations
+  </Card>
+  <Card title="Data Management" icon="database" href="/data/overview">
+    Define entities, create relations, and query your data
+  </Card>
+  <Card title="Authentication" icon="lock" href="/auth/overview">
+    Set up authentication strategies and user management
+  </Card>
+  <Card title="Deployment" icon="rocket" href="/deployment/standalone">
+    Deploy your backend to production
+  </Card>
+</CardGroup>

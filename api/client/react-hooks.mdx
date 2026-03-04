@@ -1,0 +1,760 @@
+---
+title: React Hooks
+description: React hooks for data fetching, mutations, and authentication
+---
+
+Bknd provides a comprehensive set of React hooks built on top of [SWR](https://swr.vercel.app/) for efficient data fetching and state management.
+
+## Setup
+
+Wrap your app with `ClientProvider`:
+
+```tsx
+import { ClientProvider } from 'bknd/client';
+
+function App() {
+  return (
+    <ClientProvider baseUrl="http://localhost:3000">
+      <YourApp />
+    </ClientProvider>
+  );
+}
+```
+
+## Data Hooks
+
+### useEntityQuery
+
+Fetch and cache entity data with automatic revalidation.
+
+<ParamField path="entity" type="string" required>
+  Entity name
+</ParamField>
+
+<ParamField path="id" type="PrimaryFieldType">
+  Record ID (optional, omit to fetch multiple records)
+</ParamField>
+
+<ParamField path="query" type="RepoQueryIn">
+  Query options (where, sort, limit, etc.)
+</ParamField>
+
+<ParamField path="options" type="SWRConfiguration & { enabled?: boolean; revalidateOnMutate?: boolean }">
+  SWR configuration options
+  
+  <Expandable title="properties">
+    <ParamField path="enabled" type="boolean" default="true">
+      Whether to fetch data immediately
+    </ParamField>
+    <ParamField path="revalidateOnMutate" type="boolean" default="true">
+      Automatically revalidate after mutations
+    </ParamField>
+    <ParamField path="revalidateOnFocus" type="boolean" default="false">
+      Revalidate when window regains focus
+    </ParamField>
+    <ParamField path="refreshInterval" type="number">
+      Polling interval in milliseconds
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ResponseField name="data" type="T | undefined">
+  The fetched data (typed based on entity)
+</ResponseField>
+
+<ResponseField name="error" type="Error | undefined">
+  Error object if request failed
+</ResponseField>
+
+<ResponseField name="isLoading" type="boolean">
+  Whether data is being fetched for the first time
+</ResponseField>
+
+<ResponseField name="isValidating" type="boolean">
+  Whether a revalidation is in progress
+</ResponseField>
+
+<ResponseField name="mutate" type="(id?: PrimaryFieldType) => Promise<void>">
+  Manually revalidate the data
+</ResponseField>
+
+<ResponseField name="create" type="(input: Insertable<Data>) => Promise<ResponseObject<Data>>">
+  Create a new record
+</ResponseField>
+
+<ResponseField name="update" type="(input: Updateable<Data>, id?: PrimaryFieldType) => Promise<ResponseObject<Data>>">
+  Update a record
+</ResponseField>
+
+<ResponseField name="_delete" type="(id?: PrimaryFieldType) => Promise<ResponseObject<Data>>">
+  Delete a record
+</ResponseField>
+
+#### Examples
+
+##### Fetch All Records
+
+```tsx
+import { useEntityQuery } from 'bknd/client';
+
+function UserList() {
+  const { data, isLoading, error } = useEntityQuery('users', undefined, {
+    where: { active: true },
+    sort: { createdAt: 'desc' },
+    limit: 20
+  });
+
+  if (isLoading) return <div>Loading...</div>;
+  if (error) return <div>Error: {error.message}</div>;
+
+  return (
+    <ul>
+      {data?.map(user => (
+        <li key={user.id}>{user.name}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+##### Fetch Single Record
+
+```tsx
+function UserProfile({ userId }: { userId: number }) {
+  const { data: user, isLoading, update } = useEntityQuery('users', userId, {
+    with: ['posts', 'comments'] // Include relations
+  });
+
+  const handleUpdate = async () => {
+    await update({ name: 'New Name' });
+    // Data automatically revalidated
+  };
+
+  if (isLoading) return <div>Loading...</div>;
+  if (!user) return <div>User not found</div>;
+
+  return (
+    <div>
+      <h1>{user.name}</h1>
+      <p>Posts: {user.posts?.length}</p>
+      <button onClick={handleUpdate}>Update Name</button>
+    </div>
+  );
+}
+```
+
+##### With Mutations
+
+```tsx
+function PostList() {
+  const { data: posts, create, update, _delete } = useEntityQuery('posts');
+
+  const handleCreate = async () => {
+    const result = await create({
+      title: 'New Post',
+      content: 'Hello World'
+    });
+    // List automatically revalidated
+  };
+
+  const handlePublish = async (id: number) => {
+    await update({ published: true }, id);
+  };
+
+  const handleDelete = async (id: number) => {
+    await _delete(id);
+  };
+
+  return (
+    <div>
+      <button onClick={handleCreate}>Create Post</button>
+      {posts?.map(post => (
+        <div key={post.id}>
+          <h3>{post.title}</h3>
+          <button onClick={() => handlePublish(post.id)}>Publish</button>
+          <button onClick={() => handleDelete(post.id)}>Delete</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+##### Conditional Fetching
+
+```tsx
+function ConditionalData({ shouldFetch }: { shouldFetch: boolean }) {
+  const { data } = useEntityQuery('posts', undefined, {}, {
+    enabled: shouldFetch // Only fetch when true
+  });
+
+  return <div>{data ? 'Data loaded' : 'Not fetching'}</div>;
+}
+```
+
+### useEntity
+
+Imperative API for CRUD operations without automatic fetching.
+
+<ParamField path="entity" type="string" required>
+  Entity name
+</ParamField>
+
+<ParamField path="id" type="PrimaryFieldType">
+  Optional record ID
+</ParamField>
+
+<ResponseField name="create" type="(input: Insertable<Data>) => Promise<ResponseObject<Data>>">
+  Create a new record
+</ResponseField>
+
+<ResponseField name="read" type="(query?: RepoQueryIn) => Promise<ResponseObject<Data | Data[]>>">
+  Read record(s)
+</ResponseField>
+
+<ResponseField name="update" type="(input: Updateable<Data>, id?: PrimaryFieldType) => Promise<ResponseObject<Data>>">
+  Update a record
+</ResponseField>
+
+<ResponseField name="_delete" type="(id?: PrimaryFieldType) => Promise<ResponseObject<Data>>">
+  Delete a record
+</ResponseField>
+
+#### Example
+
+```tsx
+import { useEntity } from 'bknd/client';
+
+function CreateUserForm() {
+  const { create } = useEntity('users');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    
+    try {
+      const result = await create({
+        name: 'John Doe',
+        email: 'john@example.com'
+      });
+      
+      if (result.ok) {
+        console.log('Created user:', result.data);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      {/* form fields */}
+      <button disabled={loading}>Create User</button>
+    </form>
+  );
+}
+```
+
+### useEntityMutate
+
+Optimistically update cached entity data without refetching.
+
+<ParamField path="entity" type="string" required>
+  Entity name
+</ParamField>
+
+<ParamField path="id" type="PrimaryFieldType">
+  Optional record ID
+</ParamField>
+
+<ResponseField name="mutate" type="(id: PrimaryFieldType, data: Partial<Data>) => Promise<void>">
+  Update cached data for a specific record
+</ResponseField>
+
+#### Example
+
+```tsx
+import { useEntityMutate, useEntityQuery } from 'bknd/client';
+
+function OptimisticUpdate() {
+  const { data: posts } = useEntityQuery('posts');
+  const { mutate } = useEntityMutate('posts');
+
+  const handleLike = async (postId: number, currentLikes: number) => {
+    // Optimistically update the cache
+    await mutate(postId, { likes: currentLikes + 1 });
+    
+    // Make the actual API call in the background
+    fetch(`/api/posts/${postId}/like`, { method: 'POST' });
+  };
+
+  return (
+    <div>
+      {posts?.map(post => (
+        <div key={post.id}>
+          <p>{post.title}</p>
+          <button onClick={() => handleLike(post.id, post.likes)}>
+            Like ({post.likes})
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+### useApiQuery
+
+Generic hook for custom API queries with SWR caching.
+
+<ParamField path="fn" type="(api: Api) => FetchPromise<Data>" required>
+  Function that returns a fetch promise
+</ParamField>
+
+<ParamField path="options" type="SWRConfiguration & { enabled?: boolean; refine?: (data) => any }">
+  Configuration options
+  
+  <Expandable title="properties">
+    <ParamField path="enabled" type="boolean" default="true">
+      Whether to fetch immediately
+    </ParamField>
+    <ParamField path="refine" type="(data: ResponseObject<Data>) => any">
+      Transform the response data
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ResponseField name="data" type="T | undefined">
+  The fetched data
+</ResponseField>
+
+<ResponseField name="error" type="Error | undefined">
+  Error if request failed
+</ResponseField>
+
+<ResponseField name="isLoading" type="boolean">
+  Whether data is loading
+</ResponseField>
+
+<ResponseField name="promise" type="FetchPromise<Data>">
+  The original fetch promise
+</ResponseField>
+
+<ResponseField name="key" type="string">
+  SWR cache key
+</ResponseField>
+
+#### Example
+
+```tsx
+import { useApiQuery } from 'bknd/client';
+
+function CustomQuery() {
+  const { data, isLoading } = useApiQuery(
+    (api) => api.data.readMany('posts', { 
+      where: { published: true },
+      limit: 5 
+    }),
+    {
+      refine: (response) => response.data, // Extract just the data
+      refreshInterval: 5000 // Poll every 5 seconds
+    }
+  );
+
+  if (isLoading) return <div>Loading...</div>;
+
+  return (
+    <ul>
+      {data?.map(post => <li key={post.id}>{post.title}</li>)}
+    </ul>
+  );
+}
+```
+
+### useApiInfiniteQuery
+
+<Warning>
+  This hook is experimental. Use with caution in production.
+</Warning>
+
+Infinite scroll / pagination hook.
+
+<ParamField path="fn" type="(api: Api, page: number) => FetchPromise<Data>" required>
+  Function that returns a fetch promise for a given page
+</ParamField>
+
+<ParamField path="options" type="SWRConfiguration & { refine?: (data) => any; pageSize?: number }">
+  Configuration options
+</ParamField>
+
+<ResponseField name="data" type="T[]">
+  Flattened array of all pages
+</ResponseField>
+
+<ResponseField name="size" type="number">
+  Current page count
+</ResponseField>
+
+<ResponseField name="setSize" type="(size: number) => void">
+  Load more pages
+</ResponseField>
+
+<ResponseField name="endReached" type="boolean">
+  Whether all data has been loaded
+</ResponseField>
+
+#### Example
+
+```tsx
+import { useApiInfiniteQuery } from 'bknd/client';
+
+function InfinitePostList() {
+  const { data, setSize, size, endReached, isLoading } = useApiInfiniteQuery(
+    (api, page) => api.data.readMany('posts', {
+      limit: 10,
+      offset: page * 10,
+      sort: { createdAt: 'desc' }
+    }),
+    { pageSize: 10 }
+  );
+
+  const loadMore = () => setSize(size + 1);
+
+  return (
+    <div>
+      {data.map(post => (
+        <div key={post.id}>
+          <h3>{post.title}</h3>
+          <p>{post.content}</p>
+        </div>
+      ))}
+      
+      {!endReached && (
+        <button onClick={loadMore} disabled={isLoading}>
+          {isLoading ? 'Loading...' : 'Load More'}
+        </button>
+      )}
+    </div>
+  );
+}
+```
+
+### useInvalidate
+
+Manually invalidate cached queries.
+
+<ResponseField name="invalidate" type="(arg?: string | ((api: Api) => FetchPromise | ModuleApi)) => Promise<void>">
+  Invalidate matching cache keys
+</ResponseField>
+
+#### Examples
+
+```tsx
+import { useInvalidate } from 'bknd/client';
+
+function Actions() {
+  const invalidate = useInvalidate();
+
+  // Invalidate all queries starting with '/api/data/entity/posts'
+  const invalidatePosts = () => invalidate((api) => api.data);
+  
+  // Invalidate specific query
+  const invalidateUsers = () => invalidate('/api/data/entity/users');
+  
+  // Invalidate all queries
+  const invalidateAll = () => invalidate();
+
+  return (
+    <div>
+      <button onClick={invalidatePosts}>Refresh Posts</button>
+      <button onClick={invalidateUsers}>Refresh Users</button>
+      <button onClick={invalidateAll}>Refresh All</button>
+    </div>
+  );
+}
+```
+
+## Authentication Hooks
+
+### useAuth
+
+Manage user authentication.
+
+<ParamField path="options" type="{ baseUrl?: string }">
+  Optional configuration
+</ParamField>
+
+<ResponseField name="user" type="TApiUser | undefined">
+  Current user object
+</ResponseField>
+
+<ResponseField name="token" type="string | undefined">
+  Authentication token
+</ResponseField>
+
+<ResponseField name="verified" type="boolean">
+  Whether the token has been verified with the server
+</ResponseField>
+
+<ResponseField name="login" type="(data: { email: string; password: string }) => Promise<AuthResponse>">
+  Log in a user
+</ResponseField>
+
+<ResponseField name="register" type="(data: { email: string; password: string }) => Promise<AuthResponse>">
+  Register a new user
+</ResponseField>
+
+<ResponseField name="logout" type="() => Promise<void>">
+  Log out the current user
+</ResponseField>
+
+<ResponseField name="verify" type="() => Promise<void>">
+  Verify the current token
+</ResponseField>
+
+<ResponseField name="setToken" type="(token: string) => void">
+  Manually set the auth token
+</ResponseField>
+
+<ResponseField name="local" type="boolean">
+  Whether using local storage for token persistence
+</ResponseField>
+
+#### Example
+
+```tsx
+import { useAuth } from 'bknd/client';
+
+function AuthExample() {
+  const { user, login, logout, register, verified } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
+  const handleLogin = async () => {
+    const result = await login({ email, password });
+    if (result.user) {
+      console.log('Logged in as:', result.user.email);
+    } else {
+      console.error('Login failed:', result.error);
+    }
+  };
+
+  const handleRegister = async () => {
+    const result = await register({ email, password });
+    if (result.user) {
+      console.log('Registered:', result.user.email);
+    }
+  };
+
+  if (user) {
+    return (
+      <div>
+        <p>Logged in as: {user.email}</p>
+        <p>Verified: {verified ? 'Yes' : 'No'}</p>
+        <button onClick={logout}>Logout</button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <input 
+        type="email" 
+        value={email} 
+        onChange={e => setEmail(e.target.value)} 
+        placeholder="Email"
+      />
+      <input 
+        type="password" 
+        value={password} 
+        onChange={e => setPassword(e.target.value)} 
+        placeholder="Password"
+      />
+      <button onClick={handleLogin}>Login</button>
+      <button onClick={handleRegister}>Register</button>
+    </div>
+  );
+}
+```
+
+## Provider Hooks
+
+### useApi
+
+Access the API client instance.
+
+<ParamField path="host" type="string">
+  Optional host override (creates a new API instance)
+</ParamField>
+
+<ResponseField name="api" type="Api">
+  The API client instance
+</ResponseField>
+
+```tsx
+import { useApi } from 'bknd/client';
+
+function MyComponent() {
+  const api = useApi();
+  
+  // Use the API directly
+  const handleAction = async () => {
+    const result = await api.data.createOne('posts', { title: 'Test' });
+  };
+}
+```
+
+### useClientContext
+
+Access the client context.
+
+<ResponseField name="baseUrl" type="string">
+  The base URL
+</ResponseField>
+
+<ResponseField name="api" type="Api">
+  The API instance
+</ResponseField>
+
+<ResponseField name="authState" type="Partial<AuthState>">
+  Current authentication state
+</ResponseField>
+
+```tsx
+import { useClientContext } from 'bknd/client';
+
+function Debug() {
+  const { baseUrl, authState } = useClientContext();
+  
+  return (
+    <div>
+      <p>API URL: {baseUrl}</p>
+      <p>Authenticated: {authState?.user ? 'Yes' : 'No'}</p>
+    </div>
+  );
+}
+```
+
+## Advanced Patterns
+
+### Custom SWR Middleware
+
+```tsx
+import { mountOnce } from 'bknd/client';
+import { SWRConfig } from 'swr';
+
+function App() {
+  return (
+    <SWRConfig value={{ use: [mountOnce] }}>
+      <ClientProvider baseUrl="http://localhost:3000">
+        <YourApp />
+      </ClientProvider>
+    </SWRConfig>
+  );
+}
+```
+
+The `mountOnce` middleware ensures data is only fetched on first mount and cached thereafter.
+
+### Optimistic Updates
+
+```tsx
+function OptimisticPost({ postId }: { postId: number }) {
+  const { data: post, update, mutateRaw } = useEntityQuery('posts', postId);
+
+  const handleLike = async () => {
+    // Optimistically update UI
+    mutateRaw(
+      { ...post, likes: (post?.likes || 0) + 1 },
+      { revalidate: false }
+    );
+
+    // Make actual update
+    try {
+      await update({ likes: (post?.likes || 0) + 1 });
+    } catch (error) {
+      // Revert on error
+      mutateRaw();
+    }
+  };
+
+  return (
+    <div>
+      <h3>{post?.title}</h3>
+      <button onClick={handleLike}>Like ({post?.likes || 0})</button>
+    </div>
+  );
+}
+```
+
+### Polling
+
+```tsx
+function RealtimeData() {
+  const { data } = useEntityQuery('metrics', undefined, {}, {
+    refreshInterval: 1000 // Poll every second
+  });
+
+  return <div>Current value: {data?.value}</div>;
+}
+```
+
+## Error Handling
+
+All hooks return error information:
+
+```tsx
+function ErrorHandling() {
+  const { data, error, isLoading } = useEntityQuery('users');
+
+  if (isLoading) return <div>Loading...</div>;
+  
+  if (error) {
+    return (
+      <div>
+        <h3>Error loading users</h3>
+        <p>{error.message}</p>
+        <pre>{JSON.stringify(error, null, 2)}</pre>
+      </div>
+    );
+  }
+
+  return <UserList users={data} />;
+}
+```
+
+## TypeScript Support
+
+All hooks are fully typed:
+
+```tsx
+import { useEntityQuery, type DB } from 'bknd/client';
+
+type User = DB['users'];
+
+function TypedComponent() {
+  // data is automatically typed as User[] | undefined
+  const { data, create } = useEntityQuery('users');
+
+  // TypeScript will enforce correct types
+  const handleCreate = async () => {
+    await create({
+      name: 'John',
+      email: 'john@example.com'
+      // TypeScript error if wrong fields
+    });
+  };
+}
+```
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Data Client" icon="code" href="/api/client/data-client">
+    Learn about the imperative API client
+  </Card>
+  <Card title="SWR Documentation" icon="book" href="https://swr.vercel.app">
+    Official SWR documentation
+  </Card>
+</CardGroup>

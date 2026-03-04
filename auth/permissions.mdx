@@ -1,0 +1,397 @@
+---
+title: Permissions & Authorization
+description: Implement role-based access control and permission policies in Bknd
+---
+
+Bknd provides a comprehensive permission system with role-based access control (RBAC) and policy-based authorization.
+
+## Core Concepts
+
+### Permissions
+
+Permissions define what actions can be performed in your application:
+
+```typescript
+import { Permission } from "auth/authorize/Permission";
+
+// Define a permission
+const createPost = new Permission("blog.post.create", {
+  description: "Create blog posts",
+  filterable: false
+});
+
+// Permission with context schema
+const updatePost = new Permission(
+  "blog.post.update",
+  { description: "Update blog posts", filterable: true },
+  s.object({
+    user: s.object({ id: s.number() }),
+    post: s.object({ author_id: s.number() })
+  })
+);
+```
+
+**Source**: `auth/authorize/Permission.ts:40`
+
+### Roles
+
+Roles group permissions and are assigned to users:
+
+```typescript
+roles: {
+  admin: {
+    permissions: ["blog.post.create", "blog.post.update", "blog.post.delete"],
+    is_default: false,
+    implicit_allow: true  // Allow all permissions not explicitly defined
+  },
+  author: {
+    permissions: [
+      {
+        permission: "blog.post.create",
+        effect: "allow"
+      },
+      {
+        permission: "blog.post.update",
+        effect: "allow",
+        policies: [
+          {
+            description: "Can only update own posts",
+            condition: { "user.id": { "$eq": "@post.author_id" } }
+          }
+        ]
+      }
+    ],
+    is_default: true
+  },
+  viewer: {
+    permissions: [],
+    is_default: false,
+    implicit_allow: false
+  }
+}
+```
+
+**Source**: `auth/authorize/Role.ts:15`
+
+### Policies
+
+Policies add conditional logic to permissions:
+
+```typescript
+import { Policy } from "auth/authorize/Policy";
+
+const policy = new Policy({
+  description: "User can only access their own data",
+  condition: {
+    "user.id": { "$eq": "@resource.owner_id" }
+  },
+  effect: "allow",
+  filter: {
+    owner_id: "@user.id"
+  }
+});
+```
+
+**Policy Effects**:
+- **`allow`**: Grant access if condition is met
+- **`deny`**: Deny access if condition is met
+- **`filter`**: Apply filter to queries
+
+**Source**: `auth/authorize/Policy.ts:4`
+
+## Configuration
+
+Enable the guard system in your auth configuration:
+
+```typescript
+auth: {
+  enabled: true,
+  guard: {
+    enabled: true
+  },
+  roles: {
+    admin: {
+      permissions: ["*"],
+      implicit_allow: true
+    },
+    user: {
+      permissions: ["auth.user.create"],
+      is_default: true
+    }
+  }
+}
+```
+
+## Using the Guard
+
+### Checking Permissions
+
+```typescript
+import { guard } from "bknd";
+
+// In a route handler
+app.get('/posts/:id', async (c) => {
+  const post = await getPost(c.req.param('id'));
+  
+  // Check permission
+  guard.granted(
+    permissions.updatePost,
+    c,
+    { post }  // Context for policy evaluation
+  );
+  
+  // Permission granted, proceed
+  return c.json(post);
+});
+```
+
+**Source**: `auth/authorize/Guard.ts:150`
+
+### With Filterable Permissions
+
+Filterable permissions allow you to apply row-level security:
+
+```typescript
+const viewPost = new Permission(
+  "blog.post.view",
+  { filterable: true },
+  s.object({
+    user: s.object({ id: s.number() })
+  })
+);
+
+// In role configuration
+roles: {
+  author: {
+    permissions: [
+      {
+        permission: "blog.post.view",
+        effect: "allow",
+        policies: [
+          {
+            description: "Authors can only view published posts or their own drafts",
+            effect: "filter",
+            filter: {
+              "$or": [
+                { status: "published" },
+                { author_id: "@user.id" }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+
+// In query
+app.get('/posts', async (c) => {
+  const filters = guard.filters(permissions.viewPost, c);
+  
+  // Merge permission filters with query filters
+  const query = filters.merge({ category: 'tech' });
+  
+  const posts = await db.posts.find(query);
+  
+  // Verify results match policies
+  filters.matches(posts, { throwOnError: true });
+  
+  return c.json(posts);
+});
+```
+
+**Source**: `auth/authorize/Guard.ts:241`
+
+### Policy Context Placeholders
+
+Policies support dynamic placeholders with the `@` prefix:
+
+```typescript
+{
+  condition: {
+    "user.role": { "$eq": "admin" },
+    "resource.owner_id": { "$eq": "@user.id" }  // @ references context
+  },
+  filter: {
+    owner_id: "@user.id",
+    team_id: "@user.team_id"
+  }
+}
+```
+
+**Source**: `auth/authorize/Policy.ts:24`
+
+## Built-in Permissions
+
+Bknd includes several built-in authentication permissions:
+
+```typescript
+// auth/auth-permissions.ts
+export const createUser = new Permission("auth.user.create");
+export const testPassword = new Permission("auth.user.password.test");
+export const changePassword = new Permission("auth.user.password.change");
+export const createToken = new Permission("auth.user.token.create");
+```
+
+**Source**: `auth/auth-permissions.ts:1`
+
+## Permission Middleware
+
+Use the permission middleware in your routes:
+
+```typescript
+import { permission } from "bknd/middlewares";
+import * as Permissions from "./permissions";
+
+app.post(
+  '/posts',
+  permission(Permissions.createPost, {}),
+  async (c) => {
+    // User has permission to create posts
+    const post = await createPost(c.req.body);
+    return c.json(post);
+  }
+);
+
+// With dynamic context
+app.put(
+  '/posts/:id',
+  permission(Permissions.updatePost, {
+    context: async (c) => ({
+      post: await getPost(c.req.param('id'))
+    })
+  }),
+  async (c) => {
+    // User has permission to update this specific post
+    const post = await updatePost(c.req.param('id'), c.req.body);
+    return c.json(post);
+  }
+);
+```
+
+**Source**: `auth/api/AuthController.ts:64`
+
+## Guard Exception Handling
+
+When permissions are denied, the guard throws a `GuardPermissionsException`:
+
+```typescript
+try {
+  guard.granted(permission, c, context);
+} catch (error) {
+  if (error instanceof GuardPermissionsException) {
+    // error.permission - The permission that was denied
+    // error.policy - The policy that caused denial (if any)
+    // error.description - Human-readable description
+    console.log(error.toJSON());
+    // {
+    //   "name": "PermissionsException",
+    //   "message": "Permission 'blog.post.update' not granted",
+    //   "code": 403,
+    //   "description": "Policy condition unmet",
+    //   "permission": "blog.post.update",
+    //   "policy": { ... }
+    // }
+  }
+}
+```
+
+**Source**: `auth/authorize/Guard.ts:22`
+
+## Role Assignment
+
+### Default Role on Registration
+
+```typescript
+auth: {
+  default_role_register: "user",  // Assign to new users
+  roles: {
+    user: {
+      permissions: ["blog.post.create"],
+      is_default: true
+    }
+  }
+}
+```
+
+**Source**: `AppAuth.ts:49`
+
+### Programmatic Role Assignment
+
+```typescript
+// Create user with specific role
+const user = await auth.createUser({
+  email: "admin@example.com",
+  password: "securepassword",
+  role: "admin"
+});
+```
+
+**Source**: `AppAuth.ts:191`
+
+## Advanced Examples
+
+### Multi-Tenant Permissions
+
+```typescript
+const accessTenant = new Permission(
+  "tenant.access",
+  { filterable: true },
+  s.object({
+    user: s.object({ tenant_id: s.number() })
+  })
+);
+
+roles: {
+  tenant_user: {
+    permissions: [
+      {
+        permission: "tenant.access",
+        effect: "allow",
+        policies: [
+          {
+            description: "Users can only access their tenant data",
+            effect: "filter",
+            filter: {
+              tenant_id: "@user.tenant_id"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+### Conditional Deny Policies
+
+```typescript
+roles: {
+  suspended_user: {
+    permissions: [
+      {
+        permission: "blog.post.create",
+        effect: "allow",
+        policies: [
+          {
+            description: "Deny if user is suspended",
+            condition: { "user.suspended": { "$eq": true } },
+            effect: "deny"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="User Management" icon="users" href="/auth/user-management">
+    Learn how to manage users and their roles
+  </Card>
+  <Card title="Authentication Strategies" icon="key" href="/auth/strategies">
+    Configure authentication methods
+  </Card>
+</CardGroup>

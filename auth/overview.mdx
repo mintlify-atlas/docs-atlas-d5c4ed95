@@ -1,0 +1,148 @@
+---
+title: Authentication Overview
+description: Learn how to implement authentication in your Bknd application
+---
+
+Bknd provides a comprehensive authentication system that supports multiple strategies, role-based permissions, and user management out of the box.
+
+## Features
+
+- **Multiple Authentication Strategies**: Password-based, OAuth 2.0, and OpenID Connect
+- **JWT Token Management**: Secure token generation and validation
+- **Cookie-Based Sessions**: Automatic cookie handling for web applications
+- **Role-Based Access Control**: Define roles and permissions for fine-grained access control
+- **User Pool Management**: Built-in user creation and management
+- **Flexible Configuration**: Customize JWT settings, cookie options, and strategy behavior
+
+## Quick Start
+
+Enable authentication in your Bknd configuration:
+
+```typescript
+import { AppAuth } from "bknd";
+
+// Authentication is configured via the AppAuth module
+const authConfig = {
+  enabled: true,
+  basepath: "/api/auth",
+  entity_name: "users",
+  allow_register: true,
+  jwt: {
+    secret: "your-secret-key",
+    expires: 60 * 60 * 24 * 7, // 7 days in seconds
+    fields: ["id", "email", "role"]
+  },
+  cookie: {
+    secure: true,
+    httpOnly: true,
+    sameSite: "lax",
+    expires: 60 * 60 * 24 * 7 // 7 days in seconds
+  },
+  strategies: {
+    password: {
+      type: "password",
+      enabled: true,
+      config: {
+        hashing: "sha256",
+        minLength: 8
+      }
+    }
+  }
+};
+```
+
+## Authentication Flow
+
+### Login Flow
+
+1. User submits credentials to the authentication endpoint
+2. Strategy validates the credentials
+3. User is retrieved from the user pool
+4. JWT token is generated with user claims
+5. Token is returned in response and/or set as a cookie
+
+### Registration Flow
+
+1. User submits registration data
+2. Strategy preprocesses the data (e.g., hashes password)
+3. User is created in the user pool
+4. Default role is assigned (if configured)
+5. JWT token is generated and returned
+
+## Configuration Options
+
+### JWT Configuration
+
+```typescript
+jwt: {
+  secret: string;        // Secret key for signing tokens
+  alg?: "HS256" | "HS384" | "HS512"; // Algorithm (default: HS256)
+  expires?: number;      // Token expiration in seconds
+  issuer?: string;       // Token issuer
+  fields: string[];      // User fields to include in token
+}
+```
+
+**Source**: `auth/authenticate/Authenticator.ts:61`
+
+### Cookie Configuration
+
+```typescript
+cookie: {
+  domain?: string;       // Cookie domain
+  path?: string;         // Cookie path (default: "/")
+  sameSite?: "strict" | "lax" | "none"; // SameSite policy
+  secure?: boolean;      // Require HTTPS (default: true)
+  httpOnly?: boolean;    // HTTP-only flag (default: true)
+  expires?: number;      // Cookie expiration in seconds
+  partitioned?: boolean; // Partitioned cookies
+  renew?: boolean;       // Auto-renew on requests (default: true)
+  pathSuccess?: string;  // Redirect path on success
+  pathLoggedOut?: string; // Redirect path on logout
+}
+```
+
+**Source**: `auth/authenticate/Authenticator.ts:43`
+
+## API Endpoints
+
+When authentication is enabled, the following endpoints are automatically available:
+
+- `GET /api/auth/me` - Get current authenticated user
+- `GET /api/auth/logout` - Logout current user
+- `GET /api/auth/strategies` - List available authentication strategies
+- `POST /api/auth/password/login` - Login with password
+- `POST /api/auth/password/register` - Register with password
+- `POST /api/auth/oauth/:provider/login` - OAuth login
+- `POST /api/auth/oauth/:provider/register` - OAuth registration
+
+## Users Entity
+
+Bknd automatically creates a users entity with the following fields:
+
+```typescript
+const usersFields = {
+  id: primaryField(),
+  email: string({ format: "email", unique: true }),
+  strategy: enum({ enum: ["password", "oauth"] }),
+  strategy_value: string({ hidden: true, fillable: false }),
+  role: enum({ enum: Object.keys(roles) }),
+  // ... additional custom fields
+};
+```
+
+**Source**: `auth/auth-entities.ts`
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Authentication Strategies" icon="key" href="/auth/strategies">
+    Learn about password, OAuth, and custom authentication strategies
+  </Card>
+  <Card title="Permissions" icon="shield" href="/auth/permissions">
+    Implement role-based access control and permissions
+  </Card>
+  <Card title="User Management" icon="users" href="/auth/user-management">
+    Manage users, passwords, and tokens programmatically
+  </Card>
+</CardGroup>

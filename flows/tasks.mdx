@@ -1,0 +1,238 @@
+---
+title: "Workflow Tasks"
+description: "Building blocks for creating automated workflows"
+icon: "cube"
+---
+
+## Introduction
+
+Tasks are the building blocks of workflows in Bknd. Each task performs a specific operation and can pass data to subsequent tasks through connections.
+
+## Task Structure
+
+Every task has the following structure:
+
+```typescript
+{
+  id: string,           // Unique identifier within the workflow
+  type: string,         // Task type (e.g., "log", "http", "database")
+  config: object,       // Task-specific configuration
+  metadata?: object     // Optional metadata for UI positioning
+}
+```
+
+## Built-in Tasks
+
+### Log Task
+
+Logs messages during workflow execution.
+
+```typescript
+{
+  id: "logger",
+  type: "log",
+  config: {
+    message: "Workflow started",
+    level: "info"  // info, warn, error, debug
+  }
+}
+```
+
+<ParamField path="message" type="string" required>
+  Message to log (supports template variables)
+</ParamField>
+
+<ParamField path="level" type="string" default="info">
+  Log level: `info`, `warn`, `error`, or `debug`
+</ParamField>
+
+### HTTP Request Task
+
+Makes HTTP requests to external APIs.
+
+```typescript
+{
+  id: "fetchData",
+  type: "http",
+  config: {
+    url: "https://api.example.com/data",
+    method: "GET",
+    headers: {
+      "Authorization": "Bearer {{ env.API_TOKEN }}"
+    }
+  }
+}
+```
+
+<ParamField path="url" type="string" required>
+  URL to request
+</ParamField>
+
+<ParamField path="method" type="string" default="GET">
+  HTTP method: GET, POST, PUT, DELETE, etc.
+</ParamField>
+
+<ParamField path="headers" type="object">
+  Request headers
+</ParamField>
+
+<ParamField path="body" type="any">
+  Request body (for POST/PUT/PATCH)
+</ParamField>
+
+### Transform Task
+
+Transforms data using JavaScript expressions.
+
+```typescript
+{
+  id: "transform",
+  type: "transform",
+  config: {
+    input: "{{ previousTask.output }}",
+    transform: "data.map(item => ({ ...item, processed: true }))"
+  }
+}
+```
+
+<ParamField path="input" type="any" required>
+  Input data to transform
+</ParamField>
+
+<ParamField path="transform" type="string" required>
+  JavaScript expression to transform the data
+</ParamField>
+
+### Database Task
+
+Performs database operations.
+
+```typescript
+{
+  id: "saveData",
+  type: "database",
+  config: {
+    operation: "insert",
+    entity: "users",
+    data: {
+      name: "{{ trigger.body.name }}",
+      email: "{{ trigger.body.email }}"
+    }
+  }
+}
+```
+
+<ParamField path="operation" type="string" required>
+  Database operation: `insert`, `update`, `delete`, `query`
+</ParamField>
+
+<ParamField path="entity" type="string" required>
+  Entity name to operate on
+</ParamField>
+
+<ParamField path="data" type="object">
+  Data for insert/update operations
+</ParamField>
+
+<ParamField path="where" type="object">
+  Query conditions (for query/update/delete)
+</ParamField>
+
+## Template Variables
+
+Tasks can reference data from other tasks using template variables:
+
+```typescript
+"{{ taskId.output }}"        // Output from another task
+"{{ trigger.body }}"          // Trigger data (HTTP body, event payload)
+"{{ trigger.headers }}"       // HTTP headers
+"{{ env.VARIABLE_NAME }}"     // Environment variables
+```
+
+## Task Connections
+
+Connect tasks to define execution order:
+
+```typescript
+connections: [
+  { from: "task1", to: "task2" },
+  { from: "task2", to: "task3" },
+  { from: "task2", to: "task4" }  // Parallel execution
+]
+```
+
+## Creating Custom Tasks
+
+You can create custom tasks by extending the `Task` base class:
+
+```typescript
+import { Task } from "bknd";
+
+class CustomTask extends Task {
+  async execute(context) {
+    const { config } = this;
+    
+    // Your custom logic here
+    const result = await someOperation(config);
+    
+    return result;
+  }
+}
+
+// Register the task
+TASKS.set("custom", CustomTask);
+```
+
+## Error Handling
+
+Tasks can handle errors gracefully:
+
+```typescript
+{
+  id: "risky",
+  type: "http",
+  config: {
+    url: "https://api.example.com/data",
+    onError: "continue"  // continue, stop, retry
+  }
+}
+```
+
+<ParamField path="onError" type="string" default="stop">
+  Error handling strategy: `continue`, `stop`, or `retry`
+</ParamField>
+
+<ParamField path="retries" type="number" default="0">
+  Number of retry attempts (when onError is "retry")
+</ParamField>
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Keep tasks focused">
+    Each task should perform a single, well-defined operation. Break complex workflows into multiple simple tasks.
+  </Accordion>
+  
+  <Accordion title="Use descriptive IDs">
+    Give tasks meaningful IDs that describe what they do, making workflows easier to understand.
+  </Accordion>
+  
+  <Accordion title="Handle errors appropriately">
+    Consider whether errors should stop the workflow or allow it to continue. Use retries for transient failures.
+  </Accordion>
+  
+  <Accordion title="Log important steps">
+    Add log tasks at key points to aid in debugging and monitoring.
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Overview" icon="workflow" href="/flows/overview">
+    Learn about the workflow system
+  </Card>
+  <Card title="Automation" icon="robot" href="/flows/automation">
+    Set up automated workflows
+  </Card>
+</CardGroup>

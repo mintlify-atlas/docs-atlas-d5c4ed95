@@ -1,0 +1,467 @@
+---
+title: "Databases"
+description: "Configure and connect to SQLite, PostgreSQL, and other databases"
+---
+
+## Supported Databases
+
+Bknd supports multiple databases through [Kysely](https://kysely.dev), a type-safe SQL query builder:
+
+- **SQLite**: In-memory, local files, Turso, Cloudflare D1
+- **PostgreSQL**: Standard Postgres, connection pools, edge compatible
+- **MySQL**: Coming soon
+- **Custom**: Any Kysely-compatible database
+
+## Database Configuration
+
+Configure your database in your app module:
+
+```typescript
+import { createModule } from "bknd";
+import { SqliteConnection } from "bknd/adapter/sqlite";
+import Database from "better-sqlite3";
+
+export default createModule({
+  data: {
+    connection: new SqliteConnection({
+      dialect: Database,
+      dialectArgs: ["./data.db"],
+    }),
+  },
+});
+```
+
+## SQLite
+
+SQLite is the default database for Bknd. It's perfect for:
+
+- Development and testing
+- Small to medium applications
+- Edge deployments (Cloudflare Workers)
+- Embedded applications
+
+### Local SQLite (better-sqlite3)
+
+For Node.js and Bun:
+
+```typescript
+import { SqliteConnection } from "bknd/adapter/sqlite";
+import Database from "better-sqlite3";
+
+new SqliteConnection({
+  dialect: Database,
+  dialectArgs: ["./data.db"],
+});
+```
+
+**Installation:**
+
+```bash
+npm install better-sqlite3
+```
+
+### Turso / LibSQL
+
+For distributed SQLite with Turso:
+
+```typescript
+import { LibsqlConnection } from "bknd/adapter/sqlite/libsql";
+
+new LibsqlConnection({
+  url: process.env.TURSO_URL,
+  authToken: process.env.TURSO_TOKEN,
+});
+```
+
+**Installation:**
+
+```bash
+npm install @libsql/client
+```
+
+**Environment variables:**
+
+```bash
+TURSO_URL=libsql://your-db.turso.io
+TURSO_TOKEN=your-auth-token
+```
+
+### Cloudflare D1
+
+For Cloudflare Workers:
+
+```typescript
+import { D1Connection } from "bknd/adapter/cloudflare";
+
+export default {
+  async fetch(request, env) {
+    const app = createApp({
+      data: {
+        connection: new D1Connection(env.DB),
+      },
+    });
+    
+    return app.fetch(request);
+  },
+};
+```
+
+**wrangler.toml:**
+
+```toml
+[[d1_databases]]
+binding = "DB"
+database_name = "my-database"
+database_id = "..."
+```
+
+### In-Memory SQLite
+
+For testing:
+
+```typescript
+import { SqliteConnection } from "bknd/adapter/sqlite";
+import Database from "better-sqlite3";
+
+new SqliteConnection({
+  dialect: Database,
+  dialectArgs: [":memory:"],
+});
+```
+
+### Browser SQLite (SQLocal)
+
+For browser-based apps:
+
+```typescript
+import { SQLocalConnection } from "bknd/adapter/sqlite/sqlocal";
+
+new SQLocalConnection({
+  databasePath: "my-app.db",
+});
+```
+
+**Installation:**
+
+```bash
+npm install sqlocal
+```
+
+## PostgreSQL
+
+PostgreSQL is recommended for:
+
+- Production applications
+- Large datasets
+- Advanced SQL features
+- High concurrency
+
+### Standard PostgreSQL (node-postgres)
+
+Using the `pg` package:
+
+```typescript
+import { PostgresConnection } from "bknd/adapter/postgres";
+import { Pool } from "pg";
+
+new PostgresConnection({
+  pool: new Pool({
+    host: process.env.DB_HOST,
+    port: parseInt(process.env.DB_PORT || "5432"),
+    database: process.env.DB_NAME,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    max: 20, // Connection pool size
+  }),
+});
+```
+
+**Installation:**
+
+```bash
+npm install pg
+```
+
+**Environment variables:**
+
+```bash
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=myapp
+DB_USER=postgres
+DB_PASSWORD=password
+```
+
+### PostgreSQL (postgres.js)
+
+Using the `postgres` package (better for edge):
+
+```typescript
+import { PostgresJsConnection } from "bknd/adapter/postgres";
+import postgres from "postgres";
+
+new PostgresJsConnection({
+  sql: postgres({
+    host: process.env.DB_HOST,
+    port: parseInt(process.env.DB_PORT || "5432"),
+    database: process.env.DB_NAME,
+    username: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+  }),
+});
+```
+
+**Installation:**
+
+```bash
+npm install postgres
+```
+
+### Connection String
+
+Both drivers support connection strings:
+
+```typescript
+const connectionString = process.env.DATABASE_URL;
+// postgres://user:password@host:port/database
+
+// node-postgres
+new Pool({ connectionString });
+
+// postgres.js
+postgres(connectionString);
+```
+
+## Connection Features
+
+All connection classes support these features:
+
+### Execute Queries
+
+```typescript
+const conn = ctx.data.connection;
+
+// Execute raw SQL
+const result = await conn.executeQuery(
+  sql`SELECT * FROM users WHERE id = ${userId}`.compile()
+);
+
+// Execute multiple queries
+const [users, posts] = await conn.executeQueries(
+  sql`SELECT * FROM users`,
+  sql`SELECT * FROM posts`
+);
+```
+
+### Ping Database
+
+```typescript
+const isConnected = await ctx.data.connection.ping();
+
+if (!isConnected) {
+  console.error("Database not connected");
+}
+```
+
+### Close Connection
+
+```typescript
+await ctx.data.connection.close();
+```
+
+## Database Helpers
+
+Each database provides helper functions for JSON operations:
+
+```typescript
+const { jsonObjectFrom, jsonArrayFrom } = ctx.data.connection.fn;
+
+// Load related data as JSON
+const query = ctx.data.connection.kysely
+  .selectFrom("users")
+  .select((eb) => [
+    "users.id",
+    "users.name",
+    jsonArrayFrom(
+      eb.selectFrom("posts")
+        .select(["posts.id", "posts.title"])
+        .whereRef("posts.userId", "=", "users.id")
+    ).as("posts"),
+  ]);
+```
+
+## Custom Connections
+
+Create a custom connection by extending the `Connection` class:
+
+```typescript
+import { Connection, type FieldSpec } from "bknd/data";
+import { Kysely } from "kysely";
+
+class CustomConnection extends Connection {
+  name = "custom";
+  
+  constructor() {
+    const kysely = new Kysely({
+      dialect: new CustomDialect(),
+    });
+    
+    super(kysely);
+  }
+  
+  getFieldSchema(spec: FieldSpec) {
+    // Map field types to database types
+    return [
+      spec.name,
+      spec.type,
+      (col) => col,
+    ];
+  }
+}
+```
+
+## Connection Pooling
+
+### PostgreSQL Pooling
+
+Configure connection pool size:
+
+```typescript
+new Pool({
+  max: 20,              // Maximum pool size
+  min: 2,               // Minimum pool size
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 2000,
+});
+```
+
+### SQLite Connections
+
+SQLite doesn't use connection pooling. Each instance maintains a single connection:
+
+```typescript
+new SqliteConnection({
+  dialect: Database,
+  dialectArgs: ["./data.db"],
+});
+```
+
+## Environment-Specific Configuration
+
+### Development
+
+Use SQLite for fast local development:
+
+```typescript
+const connection = 
+  process.env.NODE_ENV === "development"
+    ? new SqliteConnection({
+        dialect: Database,
+        dialectArgs: ["./dev.db"],
+      })
+    : new PostgresConnection({
+        pool: new Pool({ connectionString: process.env.DATABASE_URL }),
+      });
+```
+
+### Production
+
+Use PostgreSQL with connection pooling:
+
+```typescript
+if (process.env.NODE_ENV === "production") {
+  connection = new PostgresConnection({
+    pool: new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+      max: 20,
+    }),
+  });
+}
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Use environment variables">
+    Never hardcode database credentials:
+    
+    ```typescript
+    // ✅ Good
+    new Pool({
+      connectionString: process.env.DATABASE_URL,
+    });
+    
+    // ❌ Avoid
+    new Pool({
+      host: "localhost",
+      password: "my-password",
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Configure connection pools">
+    Set appropriate pool sizes for your workload:
+    
+    ```typescript
+    new Pool({
+      max: 20,  // Adjust based on your server capacity
+      min: 2,   // Keep some connections ready
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Handle connection errors">
+    Implement error handling and retries:
+    
+    ```typescript
+    try {
+      const isConnected = await ctx.data.connection.ping();
+      if (!isConnected) {
+        throw new Error("Database not responding");
+      }
+    } catch (error) {
+      console.error("Database error:", error);
+      // Implement retry logic
+    }
+    ```
+  </Accordion>
+  
+  <Accordion title="Close connections on shutdown">
+    Gracefully close connections when stopping:
+    
+    ```typescript
+    process.on("SIGTERM", async () => {
+      await ctx.data.connection.close();
+      process.exit(0);
+    });
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Database Adapters
+
+Bknd provides adapters for different runtimes:
+
+- `bknd/adapter/node` - Node.js and Bun
+- `bknd/adapter/cloudflare` - Cloudflare Workers
+- `bknd/adapter/vercel` - Vercel Edge Functions
+- `bknd/adapter/lambda` - AWS Lambda
+
+Each adapter includes database connection helpers for that platform.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Migrations" icon="arrows-rotate" href="/data/migrations">
+    Learn about schema migrations.
+  </Card>
+  
+  <Card title="Entities" icon="database" href="/data/entities">
+    Define your data schema.
+  </Card>
+  
+  <Card title="Queries" icon="magnifying-glass" href="/data/queries">
+    Query your data.
+  </Card>
+</CardGroup>

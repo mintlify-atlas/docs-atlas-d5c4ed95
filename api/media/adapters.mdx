@@ -1,0 +1,440 @@
+---
+title: Storage Adapters
+description: Implement custom storage backends or use built-in adapters for S3 and Cloudinary
+---
+
+Storage adapters provide the interface between Bknd's Storage class and various storage backends. Bknd includes built-in adapters for AWS S3-compatible storage and Cloudinary.
+
+## StorageAdapter Interface
+
+All storage adapters must extend the `StorageAdapter` abstract class and implement the following methods:
+
+### Abstract Methods
+
+#### getName
+
+Returns the unique identifier for the adapter.
+
+```typescript
+abstract getName(): string
+```
+
+<ResponseField name="name" type="string">
+  Unique adapter name (e.g., "s3", "cloudinary")
+</ResponseField>
+
+#### listObjects
+
+Lists objects in storage, optionally filtered by prefix.
+
+```typescript
+abstract listObjects(prefix?: string): Promise<FileListObject[]>
+```
+
+<ParamField path="prefix" type="string">
+  Optional prefix to filter objects (e.g., "images/")
+</ParamField>
+
+<ResponseField name="objects" type="FileListObject[]">
+  Array of file objects
+  
+  <Expandable title="properties">
+    <ResponseField name="key" type="string">
+      File key/name
+    </ResponseField>
+    
+    <ResponseField name="last_modified" type="Date">
+      Last modification timestamp
+    </ResponseField>
+    
+    <ResponseField name="size" type="number">
+      File size in bytes
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### putObject
+
+Uploads a file to storage.
+
+```typescript
+abstract putObject(
+  key: string,
+  body: FileBody
+): Promise<string | FileUploadPayload | undefined>
+```
+
+<ParamField path="key" type="string" required>
+  The key/name to store the file under
+</ParamField>
+
+<ParamField path="body" type="FileBody" required>
+  The file content (ReadableStream or File)
+</ParamField>
+
+<ResponseField name="result" type="string | FileUploadPayload | undefined">
+  Returns either:
+  - A string etag
+  - A complete FileUploadPayload object with name, meta, and etag
+  - undefined if upload failed
+</ResponseField>
+
+#### deleteObject
+
+Deletes a file from storage.
+
+```typescript
+abstract deleteObject(key: string): Promise<void>
+```
+
+<ParamField path="key" type="string" required>
+  The key/name of the file to delete
+</ParamField>
+
+#### objectExists
+
+Checks if a file exists in storage.
+
+```typescript
+abstract objectExists(key: string): Promise<boolean>
+```
+
+<ParamField path="key" type="string" required>
+  The key/name of the file to check
+</ParamField>
+
+<ResponseField name="exists" type="boolean">
+  True if the object exists
+</ResponseField>
+
+#### getObject
+
+Retrieves a file from storage as a Response object.
+
+```typescript
+abstract getObject(key: string, headers: Headers): Promise<Response>
+```
+
+<ParamField path="key" type="string" required>
+  The key/name of the file to retrieve
+</ParamField>
+
+<ParamField path="headers" type="Headers" required>
+  Request headers (e.g., for range requests, conditional gets)
+</ParamField>
+
+<ResponseField name="response" type="Response">
+  A Response object containing the file content and metadata
+</ResponseField>
+
+#### getObjectUrl
+
+Returns the public URL for accessing a file.
+
+```typescript
+abstract getObjectUrl(key: string): string
+```
+
+<ParamField path="key" type="string" required>
+  The key/name of the file
+</ParamField>
+
+<ResponseField name="url" type="string">
+  The full URL to access the file
+</ResponseField>
+
+#### getObjectMeta
+
+Retrieves metadata about a file without downloading it.
+
+```typescript
+abstract getObjectMeta(key: string): Promise<FileMeta>
+```
+
+<ParamField path="key" type="string" required>
+  The key/name of the file
+</ParamField>
+
+<ResponseField name="meta" type="FileMeta">
+  File metadata
+  
+  <Expandable title="properties">
+    <ResponseField name="type" type="string">
+      MIME type
+    </ResponseField>
+    
+    <ResponseField name="size" type="number">
+      File size in bytes
+    </ResponseField>
+    
+    <ResponseField name="width" type="number" optional>
+      Image width in pixels
+    </ResponseField>
+    
+    <ResponseField name="height" type="number" optional>
+      Image height in pixels
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### getSchema
+
+Returns the configuration schema for the adapter.
+
+```typescript
+abstract getSchema(): s.Schema | undefined
+```
+
+<ResponseField name="schema" type="s.Schema | undefined">
+  Schema definition for adapter configuration, or undefined if no configuration is needed
+</ResponseField>
+
+#### toJSON
+
+Serializes the adapter configuration to JSON.
+
+```typescript
+abstract toJSON(secrets?: boolean): any
+```
+
+<ParamField path="secrets" type="boolean" default={false}>
+  If true, includes sensitive configuration values (API keys, secrets)
+</ParamField>
+
+<ResponseField name="json" type="object">
+  Serialized adapter configuration
+</ResponseField>
+
+## Built-in Adapters
+
+### S3 Adapter
+
+The S3 adapter works with AWS S3 and S3-compatible storage services (Cloudflare R2, MinIO, etc.).
+
+#### Configuration
+
+```typescript
+import { StorageS3Adapter } from 'bknd/media/storage/adapters/s3';
+
+const adapter = new StorageS3Adapter({
+  access_key: 'YOUR_ACCESS_KEY',
+  secret_access_key: 'YOUR_SECRET_KEY',
+  url: 'https://bucket.s3.region.amazonaws.com'
+});
+```
+
+<ParamField path="access_key" type="string" required>
+  AWS access key ID or compatible service access key
+</ParamField>
+
+<ParamField path="secret_access_key" type="string" required>
+  AWS secret access key or compatible service secret key
+</ParamField>
+
+<ParamField path="url" type="string" required>
+  Full URL to the S3 bucket endpoint without trailing slash.
+  
+  **Examples:**
+  - AWS S3: `https://my-bucket.s3.us-east-1.amazonaws.com`
+  - Cloudflare R2: `https://account-id.r2.cloudflarestorage.com/bucket-name`
+  - MinIO: `https://minio.example.com/bucket-name`
+</ParamField>
+
+#### Example: AWS S3
+
+```typescript
+const s3Adapter = new StorageS3Adapter({
+  access_key: process.env.AWS_ACCESS_KEY_ID,
+  secret_access_key: process.env.AWS_SECRET_ACCESS_KEY,
+  url: 'https://my-bucket.s3.us-east-1.amazonaws.com'
+});
+
+const storage = new Storage(s3Adapter);
+await storage.uploadFile(file, 'uploads/photo.jpg');
+```
+
+#### Example: Cloudflare R2
+
+```typescript
+const r2Adapter = new StorageS3Adapter({
+  access_key: process.env.R2_ACCESS_KEY,
+  secret_access_key: process.env.R2_SECRET_KEY,
+  url: 'https://abc123.r2.cloudflarestorage.com/my-bucket'
+});
+
+const storage = new Storage(r2Adapter);
+```
+
+#### S3 Adapter Methods
+
+The S3 adapter implements all required StorageAdapter methods and includes:
+
+**Additional Methods:**
+
+- `getUrl(path?: string, searchParams?: Record<string, any>): string` - Generates a signed URL for an object
+
+### Cloudinary Adapter
+
+The Cloudinary adapter integrates with Cloudinary's media management platform.
+
+#### Configuration
+
+```typescript
+import { StorageCloudinaryAdapter } from 'bknd/media/storage/adapters/cloudinary';
+
+const adapter = new StorageCloudinaryAdapter({
+  cloud_name: 'YOUR_CLOUD_NAME',
+  api_key: 'YOUR_API_KEY',
+  api_secret: 'YOUR_API_SECRET',
+  upload_preset: 'my_preset' // optional
+});
+```
+
+<ParamField path="cloud_name" type="string" required>
+  Your Cloudinary cloud name
+</ParamField>
+
+<ParamField path="api_key" type="string" required>
+  Your Cloudinary API key
+</ParamField>
+
+<ParamField path="api_secret" type="string" required>
+  Your Cloudinary API secret
+</ParamField>
+
+<ParamField path="upload_preset" type="string">
+  Optional upload preset for unsigned uploads
+</ParamField>
+
+#### Example
+
+```typescript
+const cloudinaryAdapter = new StorageCloudinaryAdapter({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET
+});
+
+const storage = new Storage(cloudinaryAdapter);
+
+const result = await storage.uploadFile(file, 'profile-photo.jpg');
+console.log(result.meta.width); // Image dimensions automatically detected
+```
+
+#### Cloudinary-Specific Features
+
+- Automatic format detection and conversion
+- Built-in image dimension extraction
+- Optimized delivery through Cloudinary CDN
+- Support for multiple resource types (image, video, raw)
+
+**Additional Methods:**
+
+- `generateSignature(params: Record<string, string | number>, secret?: string)` - Generates a signature for authenticated requests
+- `filenameToPublicId(key: string): string` - Converts a filename to a Cloudinary public ID
+
+## Creating Custom Adapters
+
+You can create custom storage adapters by extending the `StorageAdapter` class:
+
+```typescript
+import { StorageAdapter } from 'bknd/media/storage';
+import type { FileBody, FileListObject, FileMeta } from 'bknd/media/storage';
+
+export class CustomStorageAdapter extends StorageAdapter {
+  constructor(config: CustomConfig) {
+    super();
+    // Initialize your adapter
+  }
+
+  getName(): string {
+    return 'custom';
+  }
+
+  async listObjects(prefix?: string): Promise<FileListObject[]> {
+    // Implement listing logic
+    return [];
+  }
+
+  async putObject(key: string, body: FileBody) {
+    // Implement upload logic
+    return 'etag-value';
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    // Implement deletion logic
+  }
+
+  async objectExists(key: string): Promise<boolean> {
+    // Implement existence check
+    return false;
+  }
+
+  async getObject(key: string, headers: Headers): Promise<Response> {
+    // Implement retrieval logic
+    return new Response();
+  }
+
+  getObjectUrl(key: string): string {
+    // Return the public URL
+    return `https://storage.example.com/${key}`;
+  }
+
+  async getObjectMeta(key: string): Promise<FileMeta> {
+    // Implement metadata retrieval
+    return {
+      type: 'application/octet-stream',
+      size: 0
+    };
+  }
+
+  getSchema() {
+    // Return configuration schema
+    return undefined;
+  }
+
+  toJSON(secrets?: boolean) {
+    return {
+      type: this.getName(),
+      config: secrets ? this.config : {}
+    };
+  }
+}
+```
+
+### Usage with Custom Adapter
+
+```typescript
+const customAdapter = new CustomStorageAdapter({
+  // Your custom configuration
+});
+
+const storage = new Storage(customAdapter);
+await storage.uploadFile(file, 'my-file.pdf');
+```
+
+## Static Methods
+
+### isAdapter
+
+Checks if an object is a valid StorageAdapter instance.
+
+```typescript
+StorageAdapter.isAdapter(conn: unknown): conn is StorageAdapter
+```
+
+<ParamField path="conn" type="unknown" required>
+  The object to check
+</ParamField>
+
+<ResponseField name="isAdapter" type="boolean">
+  True if the object is a StorageAdapter instance
+</ResponseField>
+
+**Example:**
+
+```typescript
+if (StorageAdapter.isAdapter(someObject)) {
+  console.log(`Adapter: ${someObject.getName()}`);
+}
+```

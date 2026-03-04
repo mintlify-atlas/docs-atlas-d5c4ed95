@@ -1,0 +1,264 @@
+---
+title: "bknd schema"
+description: "Get the default schema definition"
+---
+
+The `schema` command outputs Bknd's default schema definition in JSON format.
+
+## Usage
+
+```bash
+bknd schema [options]
+```
+
+## Options
+
+<ParamField path="--pretty" type="boolean">
+  Pretty print the JSON output with indentation.
+</ParamField>
+
+## Description
+
+The `schema` command retrieves and outputs the default schema used by Bknd. This schema defines the structure of built-in entities and their relationships.
+
+This is useful for:
+- Understanding Bknd's default data model
+- Reference when extending the schema
+- Debugging schema-related issues
+- Documentation purposes
+
+## Examples
+
+### Basic Usage
+
+Output schema as compact JSON:
+
+```bash
+bknd schema
+```
+
+**Output:**
+```json
+{"entities":{"users":{"fields":{"id":{"type":"string"},"email":{"type":"string"}}}}
+```
+
+### Pretty Print
+
+Output schema with formatting:
+
+```bash
+bknd schema --pretty
+```
+
+**Output:**
+```json
+{
+  "entities": {
+    "users": {
+      "fields": {
+        "id": {
+          "type": "string",
+          "primary": true
+        },
+        "email": {
+          "type": "string",
+          "unique": true
+        },
+        "created_at": {
+          "type": "datetime"
+        }
+      }
+    },
+    "sessions": {
+      "fields": {
+        "id": {
+          "type": "string",
+          "primary": true
+        },
+        "user_id": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
+```
+
+### Save to File
+
+Redirect output to a file:
+
+```bash
+bknd schema --pretty > schema.json
+```
+
+Or using compact format:
+
+```bash
+bknd schema > schema.compact.json
+```
+
+### Pipe to jq
+
+Use with `jq` for advanced filtering:
+
+```bash
+# Get all entity names
+bknd schema | jq '.entities | keys'
+
+# Get fields for a specific entity
+bknd schema | jq '.entities.users.fields'
+
+# Get all field types
+bknd schema | jq '.entities.users.fields | to_entries | .[] | {key: .key, type: .value.type}'
+```
+
+## Schema Structure
+
+The output schema includes:
+
+### Entities
+
+Top-level definition of all entities in the system:
+
+```json
+{
+  "entities": {
+    "entity_name": { /* entity definition */ }
+  }
+}
+```
+
+### Entity Fields
+
+Each entity contains field definitions:
+
+```json
+{
+  "fields": {
+    "field_name": {
+      "type": "string",
+      "primary": true,
+      "unique": false,
+      "required": true
+    }
+  }
+}
+```
+
+### Field Types
+
+Common field types in the schema:
+
+- `string` - Text data
+- `number` - Numeric values
+- `boolean` - True/false values
+- `datetime` - Timestamp values
+- `json` - JSON objects
+- `reference` - Foreign key references
+
+## Use Cases
+
+### Understanding Default Entities
+
+See what entities Bknd creates by default:
+
+```bash
+bknd schema --pretty | grep -A 5 '"entities"'
+```
+
+### Schema Documentation
+
+Generate documentation from the schema:
+
+```bash
+bknd schema --pretty > docs/schema.json
+```
+
+### Comparison
+
+Compare default schema with your custom schema:
+
+```bash
+# Get default schema
+bknd schema --pretty > default-schema.json
+
+# Get your app's schema
+bknd config --pretty > my-schema.json
+
+# Compare
+diff default-schema.json my-schema.json
+```
+
+### Development Reference
+
+Keep a reference copy during development:
+
+```bash
+bknd schema --pretty > .bknd/default-schema.json
+```
+
+## Integration Examples
+
+### TypeScript Type Generation
+
+```typescript
+import { exec } from 'child_process';
+import { promisify } from 'util';
+
+const execAsync = promisify(exec);
+
+async function getSchema() {
+  const { stdout } = await execAsync('bknd schema');
+  return JSON.parse(stdout);
+}
+
+const schema = await getSchema();
+console.log(schema.entities);
+```
+
+### Node.js Script
+
+```javascript
+const { execSync } = require('child_process');
+
+const schema = JSON.parse(
+  execSync('bknd schema').toString()
+);
+
+console.log('Available entities:', Object.keys(schema.entities));
+```
+
+### Shell Script
+
+```bash
+#!/bin/bash
+
+# Get schema and extract entity names
+entities=$(bknd schema | jq -r '.entities | keys[]')
+
+echo "Found entities:"
+for entity in $entities; do
+  echo "  - $entity"
+done
+```
+
+## Related Commands
+
+- [`bknd config`](/api/cli/commands#config) - Get your application's full configuration
+- [`bknd sync`](/api/cli/commands#sync) - Synchronize schema with database
+- [`bknd types`](/api/cli/commands#types) - Generate TypeScript types from schema
+
+## Notes
+
+<Note>
+  The `schema` command outputs the **default** schema. To see your application's actual schema (including customizations), use `bknd config` instead.
+</Note>
+
+<Tip>
+  Combine with `jq` for powerful JSON querying and filtering capabilities.
+</Tip>
+
+<Info>
+  The schema output is a synchronous operation and exits immediately after printing. No database connection is required.
+</Info>

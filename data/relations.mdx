@@ -1,0 +1,541 @@
+---
+title: "Relations"
+description: "Connect entities with type-safe relationships"
+---
+
+## What are Relations?
+
+Relations connect entities together, representing relationships in your data. Bknd supports four types of relations:
+
+- **Many-to-One**: Multiple records reference one record (e.g., posts → author)
+- **One-to-One**: Single record references another (e.g., user → profile)
+- **Many-to-Many**: Multiple records reference multiple records (e.g., posts ↔ tags)
+- **Polymorphic**: Records can belong to different entity types (e.g., comments on posts or videos)
+
+## Defining Relations
+
+Define relations using the `em()` function's schema callback:
+
+```typescript
+import { em, entity, text, relation } from "bknd/data";
+
+const users = entity("users", {
+  name: text().required(),
+});
+
+const posts = entity("posts", {
+  title: text().required(),
+});
+
+const { DB } = em(
+  { users, posts },
+  ({ relation }, entities) => {
+    // Define relations here
+    relation(entities.posts).manyToOne(entities.users, {
+      references: "author",
+    });
+  }
+);
+```
+
+## Many-to-One Relations
+
+Many-to-One relations create a foreign key from the source entity to the target entity.
+
+### Basic Example
+
+```typescript
+const users = entity("users", {
+  name: text().required(),
+});
+
+const posts = entity("posts", {
+  title: text().required(),
+  content: text(),
+});
+
+em(
+  { users, posts },
+  ({ relation }, entities) => {
+    // Many posts belong to one user
+    relation(entities.posts).manyToOne(entities.users, {
+      references: "author",
+    });
+  }
+);
+```
+
+This creates:
+- An `authorId` field on the `posts` table
+- An `author` virtual field for loading the user
+- A `posts` virtual field on users for loading their posts
+
+### Configuration
+
+```typescript
+type ManyToOneRelationConfig = {
+  references: string;           // Name for the relation
+  onDelete?: "cascade" | "set null" | "restrict";
+  onUpdate?: "cascade" | "set null" | "restrict";
+  foreignKey?: string;          // Custom foreign key name
+  targetKey?: string;           // Target field (default: "id")
+};
+```
+
+### Usage
+
+```typescript
+// Create a post with an author
+await ctx.data.mutator("posts").insertOne({
+  title: "My Post",
+  authorId: 1,
+});
+
+// Load posts with authors
+const posts = await ctx.data.repo("posts").findMany({
+  with: { author: {} },
+});
+
+// Load user's posts
+const user = await ctx.data.repo("users").findId(1, {
+  with: { posts: {} },
+});
+```
+
+## One-to-One Relations
+
+One-to-One relations create a unique foreign key constraint.
+
+### Basic Example
+
+```typescript
+const users = entity("users", {
+  name: text().required(),
+});
+
+const profiles = entity("profiles", {
+  bio: text(),
+  website: text(),
+});
+
+em(
+  { users, profiles },
+  ({ relation }, entities) => {
+    // Each user has one profile
+    relation(entities.profiles).oneToOne(entities.users, {
+      references: "user",
+    });
+  }
+);
+```
+
+This creates:
+- A unique `userId` field on the `profiles` table
+- A `user` virtual field on profiles
+- A `profile` virtual field on users
+
+### Configuration
+
+```typescript
+type OneToOneRelationConfig = {
+  references: string;
+  onDelete?: "cascade" | "set null" | "restrict";
+  onUpdate?: "cascade" | "set null" | "restrict";
+  foreignKey?: string;
+  targetKey?: string;
+};
+```
+
+### Usage
+
+```typescript
+// Create profile for user
+await ctx.data.mutator("profiles").insertOne({
+  userId: 1,
+  bio: "Software developer",
+});
+
+// Load user with profile
+const user = await ctx.data.repo("users").findId(1, {
+  with: { profile: {} },
+});
+```
+
+## Many-to-Many Relations
+
+Many-to-Many relations create a junction table to connect entities.
+
+### Basic Example
+
+```typescript
+const posts = entity("posts", {
+  title: text().required(),
+});
+
+const tags = entity("tags", {
+  name: text().required(),
+});
+
+em(
+  { posts, tags },
+  ({ relation }, entities) => {
+    // Posts can have many tags, tags can have many posts
+    relation(entities.posts).manyToMany(entities.tags, {
+      references: "tags",
+    });
+  }
+);
+```
+
+This creates:
+- A `posts_tags` junction table
+- A `tags` virtual field on posts
+- A `posts` virtual field on tags
+
+### Configuration
+
+```typescript
+type ManyToManyRelationConfig = {
+  references: string;
+  connectionTable?: string;      // Custom junction table name
+  sourceKey?: string;            // Source field (default: "id")
+  targetKey?: string;            // Target field (default: "id")
+};
+```
+
+### Additional Fields
+
+Add extra fields to the junction table:
+
+```typescript
+import { datetime, number } from "bknd/data";
+
+em(
+  { posts, tags },
+  ({ relation }, entities) => {
+    relation(entities.posts).manyToMany(
+      entities.tags,
+      { references: "tags" },
+      {
+        // Additional fields on the junction table
+        createdAt: datetime(),
+        order: number(),
+      }
+    );
+  }
+);
+```
+
+### Usage
+
+```typescript
+// Load posts with tags
+const posts = await ctx.data.repo("posts").findMany({
+  with: { tags: {} },
+});
+
+// Load tags with posts
+const tags = await ctx.data.repo("tags").findMany({
+  with: { posts: {} },
+});
+
+// Filter by relation
+const posts = await ctx.data.repo("posts").findMany({
+  with: {
+    tags: {
+      where: { name: "tutorial" },
+    },
+  },
+});
+```
+
+## Polymorphic Relations
+
+Polymorphic relations allow a record to belong to multiple entity types.
+
+### Basic Example
+
+```typescript
+const posts = entity("posts", {
+  title: text().required(),
+});
+
+const videos = entity("videos", {
+  title: text().required(),
+});
+
+const comments = entity("comments", {
+  content: text().required(),
+});
+
+em(
+  { posts, videos, comments },
+  ({ relation }, entities) => {
+    // Comments can belong to posts OR videos
+    relation(entities.comments).polyToMany(entities.posts, {
+      references: "commentable",
+    });
+    relation(entities.comments).polyToMany(entities.videos, {
+      references: "commentable",
+    });
+  }
+);
+```
+
+This creates:
+- A `commentableId` field on comments
+- A `commentableType` field on comments (stores entity type)
+- A `comments` virtual field on both posts and videos
+
+### Configuration
+
+```typescript
+type PolymorphicRelationConfig = {
+  references: string;
+  targetCardinality?: number;    // 1 for polyToOne, undefined for polyToMany
+  morphKey?: string;             // Field name for type (default: "{references}Type")
+  foreignKey?: string;           // Field name for ID (default: "{references}Id")
+};
+```
+
+### Usage
+
+```typescript
+// Create comment on a post
+await ctx.data.mutator("comments").insertOne({
+  content: "Great post!",
+  commentableId: 1,
+  commentableType: "posts",
+});
+
+// Create comment on a video
+await ctx.data.mutator("comments").insertOne({
+  content: "Nice video!",
+  commentableId: 1,
+  commentableType: "videos",
+});
+
+// Load post with comments
+const post = await ctx.data.repo("posts").findId(1, {
+  with: { comments: {} },
+});
+```
+
+## Cascade Deletes
+
+Control what happens when a referenced record is deleted:
+
+```typescript
+em(
+  { users, posts },
+  ({ relation }, entities) => {
+    relation(entities.posts).manyToOne(entities.users, {
+      references: "author",
+      onDelete: "cascade",  // Delete posts when user is deleted
+    });
+  }
+);
+```
+
+**Options:**
+
+- `"cascade"` - Delete related records
+- `"set null"` - Set foreign key to null
+- `"restrict"` - Prevent deletion if relations exist
+- `"no action"` - Do nothing (database default)
+
+## Querying Relations
+
+### Load Relations
+
+```typescript
+// Load single relation
+const posts = await ctx.data.repo("posts").findMany({
+  with: { author: {} },
+});
+
+// Load nested relations
+const posts = await ctx.data.repo("posts").findMany({
+  with: {
+    author: {},
+    comments: {
+      with: { user: {} },
+    },
+  },
+});
+```
+
+### Filter by Relations
+
+```typescript
+// Find posts by verified authors
+const posts = await ctx.data.repo("posts").findMany({
+  join: ["author"],
+  where: {
+    "author.verified": true,
+  },
+});
+```
+
+### Filter Related Data
+
+```typescript
+// Load only published posts for users
+const users = await ctx.data.repo("users").findMany({
+  with: {
+    posts: {
+      where: { published: true },
+      limit: 5,
+      sort: { by: "createdAt", dir: "desc" },
+    },
+  },
+});
+```
+
+## Working with Relations
+
+### Find by Reference
+
+Query related records using a reference:
+
+```typescript
+// Get all posts by a user
+const posts = await ctx.data.repo("users")
+  .findManyByReference(1, "posts", {
+    where: { published: true },
+  });
+```
+
+### Relation Metadata
+
+Access relation information:
+
+```typescript
+const em = ctx.data;
+
+// Get all relations for an entity
+const relations = em.relationsOf("posts");
+
+// Get specific relation
+const relation = em.relationOf("posts", "author");
+
+// Check if entity has relations
+if (em.hasRelations("posts")) {
+  console.log("Posts has relations");
+}
+
+// Get related entities
+const related = em.relatedEntitiesOf("posts");
+```
+
+## Indexes
+
+Add indexes to improve query performance on relations:
+
+```typescript
+import { index } from "bknd/data";
+
+em(
+  { users, posts },
+  ({ relation, index }, entities) => {
+    relation(entities.posts).manyToOne(entities.users, {
+      references: "author",
+    });
+    
+    // Index the foreign key
+    index(entities.posts).on(["authorId"]);
+  }
+);
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Use descriptive reference names">
+    Choose clear names that describe the relationship:
+    
+    ```typescript
+    // ✅ Good
+    relation(entities.posts).manyToOne(entities.users, {
+      references: "author",
+    });
+    
+    // ❌ Avoid
+    relation(entities.posts).manyToOne(entities.users, {
+      references: "user",
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Index foreign keys">
+    Always index foreign key fields:
+    
+    ```typescript
+    em({ users, posts }, ({ relation, index }, entities) => {
+      relation(entities.posts).manyToOne(entities.users, {
+        references: "author",
+      });
+      index(entities.posts).on(["authorId"]);
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Consider cascade behavior">
+    Think about what should happen when records are deleted:
+    
+    ```typescript
+    // Delete posts when user is deleted
+    relation(entities.posts).manyToOne(entities.users, {
+      references: "author",
+      onDelete: "cascade",
+    });
+    
+    // Set to null when tag is deleted
+    relation(entities.posts).manyToOne(entities.tags, {
+      references: "primaryTag",
+      onDelete: "set null",
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Limit nested relations">
+    Avoid loading too many levels of relations:
+    
+    ```typescript
+    // ✅ Good - 2 levels
+    await ctx.data.repo("posts").findMany({
+      with: {
+        author: {},
+        comments: { with: { user: {} } },
+      },
+    });
+    
+    // ❌ Avoid - too many levels
+    await ctx.data.repo("posts").findMany({
+      with: {
+        author: {
+          with: {
+            posts: {
+              with: {
+                comments: { with: { user: {} } },
+              },
+            },
+          },
+        },
+      },
+    });
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Queries" icon="magnifying-glass" href="/data/queries">
+    Learn how to query related data.
+  </Card>
+  
+  <Card title="Entities" icon="database" href="/data/entities">
+    Learn more about defining entities.
+  </Card>
+</CardGroup>

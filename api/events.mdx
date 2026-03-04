@@ -1,0 +1,622 @@
+---
+title: "Events"
+description: "Event system for building reactive applications"
+---
+
+## Overview
+
+Bknd provides a powerful event system that allows you to build reactive applications. The event system consists of three main components:
+
+- **Event**: Event classes that carry data
+- **EventManager**: Manages event registration and emission
+- **EventListener**: Handles event execution with different modes
+
+## Event Class
+
+Base class for creating custom events.
+
+### Creating Events
+
+```typescript
+import { Event } from "bknd/events";
+
+class UserCreatedEvent extends Event<{ userId: string; email: string }> {
+  static override slug = "user-created";
+}
+
+class UserUpdatedEvent extends Event<
+  { userId: string; updates: Record<string, any> },
+  { user: User } // Return type for sync listeners
+> {
+  static override slug = "user-updated";
+  
+  // Validate returned values from listeners
+  validate(value: { user: User }) {
+    if (!value.user || !value.user.id) {
+      throw new Error("Invalid user object");
+    }
+    return this.clone(this.params);
+  }
+}
+```
+
+### Event Properties
+
+<ParamField path="slug" type="string" required>
+  Unique identifier for the event (must be static)
+</ParamField>
+
+<ParamField path="params" type="Params">
+  Event parameters/data
+</ParamField>
+
+<ParamField path="returned" type="boolean" default={false}>
+  Whether this event was returned from a listener
+</ParamField>
+
+### Event Methods
+
+#### validate
+
+Validate values returned from event listeners.
+
+```typescript
+class MyEvent extends Event<{ id: string }, { success: boolean }> {
+  validate(value: { success: boolean }) {
+    if (typeof value.success !== "boolean") {
+      throw new InvalidEventReturn("boolean", typeof value.success);
+    }
+    return this.clone(this.params);
+  }
+}
+```
+
+<ParamField path="value" type="Returning" required>
+  Value returned from a listener
+</ParamField>
+
+<ResponseField name="event" type="Event | void">
+  Validated event instance with `returned` flag set
+</ResponseField>
+
+#### clone
+
+Create a new instance of the event with updated parameters.
+
+```typescript
+protected clone(params: Params): Event
+```
+
+## NoParamEvent
+
+Special event class for events without parameters.
+
+```typescript
+import { NoParamEvent } from "bknd/events";
+
+class AppStartedEvent extends NoParamEvent {
+  static override slug = "app-started";
+}
+
+// Emit without params
+await emgr.emit(new AppStartedEvent());
+```
+
+## EventManager
+
+Manages event registration, listener registration, and event emission.
+
+### Creating an EventManager
+
+```typescript
+import { EventManager } from "bknd/events";
+
+const emgr = new EventManager(
+  // Registered events
+  {
+    UserCreatedEvent,
+    UserUpdatedEvent,
+  },
+  // Options
+  {
+    listeners: [], // Initial listeners
+    onError: (event, error) => {
+      console.error("Event error:", error);
+    },
+    onInvalidReturn: (event, error) => {
+      console.warn("Invalid event return:", error.message);
+    },
+  }
+);
+```
+
+<ParamField path="events" type="Record<string, EventClass>">
+  Object mapping event names to event classes
+</ParamField>
+
+<ParamField path="options" type="object">
+  <Expandable title="properties">
+    <ParamField path="listeners" type="EventListener[]">
+      Initial event listeners
+    </ParamField>
+    
+    <ParamField path="onError" type="(event: Event, error: unknown) => void">
+      Error handler for listener execution
+    </ParamField>
+    
+    <ParamField path="onInvalidReturn" type="(event: Event, error: InvalidEventReturn) => void">
+      Handler for invalid return values from listeners
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Registering Events
+
+#### registerEvent
+
+Register a single event class.
+
+```typescript
+emgr.registerEvent(UserCreatedEvent);
+```
+
+<ParamField path="event" type="EventClass" required>
+  Event class to register
+</ParamField>
+
+<ParamField path="silent" type="boolean" default={false}>
+  Don't throw if event already registered
+</ParamField>
+
+#### registerEvents
+
+Register multiple events at once.
+
+```typescript
+// From object
+emgr.registerEvents({
+  UserCreatedEvent,
+  UserUpdatedEvent,
+});
+
+// From array
+emgr.registerEvents([UserCreatedEvent, UserUpdatedEvent]);
+```
+
+<ParamField path="events" type="Record<string, EventClass> | EventClass[]" required>
+  Events to register
+</ParamField>
+
+#### eventExists
+
+Check if an event is registered.
+
+```typescript
+if (emgr.eventExists("user-created")) {
+  // Event is registered
+}
+
+if (emgr.eventExists(UserCreatedEvent)) {
+  // Event class is registered
+}
+```
+
+<ParamField path="event" type="string | EventClass | Event" required>
+  Event to check
+</ParamField>
+
+<ResponseField name="exists" type="boolean">
+  True if event is registered
+</ResponseField>
+
+### Adding Listeners
+
+#### on
+
+Add a listener by event slug.
+
+```typescript
+emgr.on("user-created", async (event, slug) => {
+  console.log(`User created: ${event.params.email}`);
+}, "async");
+
+// With config
+emgr.on(
+  "user-created",
+  async (event) => {
+    // Send welcome email
+  },
+  {
+    mode: "async",
+    once: true,
+    id: "welcome-email",
+  }
+);
+```
+
+<ParamField path="slug" type="string" required>
+  Event slug identifier
+</ParamField>
+
+<ParamField path="handler" type="ListenerHandler" required>
+  Function to execute when event is emitted
+</ParamField>
+
+<ParamField path="config" type="ListenerMode | RegisterListenerConfig">
+  Listener configuration ("sync", "async", or object)
+  
+  <Expandable title="properties">
+    <ParamField path="mode" type="'sync' | 'async'" default="async">
+      Execution mode for the listener
+    </ParamField>
+    
+    <ParamField path="once" type="boolean" default={false}>
+      Remove listener after first execution
+    </ParamField>
+    
+    <ParamField path="id" type="string">
+      Unique identifier for the listener
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+#### onEvent
+
+Add a listener with type-safe event class.
+
+```typescript
+emgr.onEvent(UserCreatedEvent, async (event) => {
+  // event.params is fully typed
+  console.log(event.params.userId);
+  console.log(event.params.email);
+});
+```
+
+<ParamField path="event" type="EventClass" required>
+  Event class to listen for
+</ParamField>
+
+<ParamField path="handler" type="ListenerHandler<Event>" required>
+  Typed handler function
+</ParamField>
+
+<ParamField path="config" type="RegisterListenerConfig">
+  Listener configuration
+</ParamField>
+
+#### onAny
+
+Add a listener that executes for all registered events.
+
+```typescript
+emgr.onAny(async (event, slug) => {
+  console.log(`Event ${slug} emitted`);
+});
+```
+
+<ParamField path="handler" type="ListenerHandler" required>
+  Handler for any event
+</ParamField>
+
+<ParamField path="config" type="RegisterListenerConfig">
+  Listener configuration
+</ParamField>
+
+#### addListener
+
+Add a pre-configured EventListener instance.
+
+```typescript
+import { EventListener } from "bknd/events";
+
+const listener = new EventListener(
+  UserCreatedEvent,
+  async (event) => {
+    console.log("User created");
+  },
+  "async",
+  "my-listener-id"
+);
+
+emgr.addListener(listener);
+```
+
+<ParamField path="listener" type="EventListener" required>
+  Listener instance to add
+</ParamField>
+
+### Emitting Events
+
+#### emit
+
+Emit an event to all registered listeners.
+
+```typescript
+// Emit event
+const event = await emgr.emit(
+  new UserCreatedEvent({
+    userId: "123",
+    email: "user@example.com",
+  })
+);
+
+// With return value from sync listeners
+const updatedEvent = await emgr.emit(
+  new UserUpdatedEvent({
+    userId: "123",
+    updates: { name: "John" },
+  })
+);
+```
+
+<ParamField path="event" type="Event" required>
+  Event instance to emit
+</ParamField>
+
+<ResponseField name="event" type="Event">
+  The event, potentially modified by sync listeners
+</ResponseField>
+
+### Managing Async Listeners
+
+Async listeners are collected during request processing and executed after the response.
+
+#### executeAsyncs
+
+Execute all collected async listeners.
+
+```typescript
+// Execute with default Promise.all
+await emgr.executeAsyncs();
+
+// Custom executor
+await emgr.executeAsyncs((promises) => {
+  return Promise.allSettled(promises);
+});
+```
+
+<ParamField path="executor" type="(promises: Promise<void>[]) => Promise<any>" default="Promise.all">
+  Custom executor function
+</ParamField>
+
+### EventManager State
+
+#### enable / disable
+
+Enable or disable event emission.
+
+```typescript
+// Disable events
+emgr.disable();
+
+// Events won't be emitted
+await emgr.emit(new UserCreatedEvent({ ... }));
+
+// Re-enable
+emgr.enable();
+```
+
+#### getListeners
+
+Get all registered listeners.
+
+```typescript
+const listeners = emgr.getListeners();
+console.log(`${listeners.length} listeners registered`);
+```
+
+<ResponseField name="listeners" type="EventListener[]">
+  Array of all registered listeners
+</ResponseField>
+
+#### clearEvents / clearAll
+
+Clear registered events or everything.
+
+```typescript
+// Clear only events
+emgr.clearEvents();
+
+// Clear events and listeners
+emgr.clearAll();
+```
+
+## Listener Modes
+
+Listeners can run in two modes:
+
+### Sync Mode
+
+Sync listeners execute immediately and can modify the event before it continues.
+
+```typescript
+emgr.on(
+  "user-created",
+  async (event) => {
+    // Validate or enrich event data
+    const user = await db.getUser(event.params.userId);
+    
+    if (!user) {
+      throw new Error("User not found");
+    }
+    
+    // Can return modified event
+    return new UserCreatedEvent({
+      ...event.params,
+      verified: user.verified,
+    });
+  },
+  "sync" // Execute immediately
+);
+```
+
+### Async Mode (Default)
+
+Async listeners are collected and executed after the request completes.
+
+```typescript
+emgr.on(
+  "user-created",
+  async (event) => {
+    // Send welcome email (happens after response)
+    await sendEmail(event.params.email, "Welcome!");
+  },
+  "async" // Execute later
+);
+```
+
+## EventListener Class
+
+Manual listener creation for advanced use cases.
+
+```typescript
+import { EventListener } from "bknd/events";
+
+const listener = new EventListener(
+  UserCreatedEvent,
+  async (event, slug) => {
+    console.log(`Handling ${slug}`);
+  },
+  "async",
+  "my-unique-id"
+);
+
+listener.once = true; // Remove after first execution
+
+emgr.addListener(listener);
+```
+
+<ParamField path="event" type="EventClass" required>
+  Event class to listen for
+</ParamField>
+
+<ParamField path="handler" type="ListenerHandler" required>
+  Handler function
+</ParamField>
+
+<ParamField path="mode" type="'sync' | 'async'" default="async">
+  Execution mode
+</ParamField>
+
+<ParamField path="id" type="string">
+  Optional unique identifier
+</ParamField>
+
+## Example: Complete Event System
+
+```typescript
+import { Event, EventManager, NoParamEvent } from "bknd/events";
+
+// Define events
+class UserCreatedEvent extends Event<{
+  userId: string;
+  email: string;
+}> {
+  static override slug = "user-created";
+}
+
+class EmailSentEvent extends Event<{
+  to: string;
+  subject: string;
+}> {
+  static override slug = "email-sent";
+}
+
+class AppReadyEvent extends NoParamEvent {
+  static override slug = "app-ready";
+}
+
+// Create event manager
+const emgr = new EventManager(
+  {
+    UserCreatedEvent,
+    EmailSentEvent,
+    AppReadyEvent,
+  },
+  {
+    onError: (event, error) => {
+      console.error(`Error in ${event.constructor.slug}:`, error);
+    },
+  }
+);
+
+// Add sync listener (runs immediately)
+emgr.onEvent(
+  UserCreatedEvent,
+  async (event) => {
+    console.log(`User ${event.params.userId} created`);
+    
+    // Validate user exists
+    const user = await db.getUser(event.params.userId);
+    if (!user) {
+      throw new Error("User not found");
+    }
+  },
+  "sync"
+);
+
+// Add async listener (runs after response)
+emgr.onEvent(
+  UserCreatedEvent,
+  async (event) => {
+    // Send welcome email
+    await sendEmail(event.params.email, "Welcome!");
+    
+    // Emit another event
+    await emgr.emit(
+      new EmailSentEvent({
+        to: event.params.email,
+        subject: "Welcome!",
+      })
+    );
+  },
+  "async"
+);
+
+// One-time listener
+emgr.onEvent(
+  AppReadyEvent,
+  async () => {
+    console.log("App is ready!");
+  },
+  { mode: "sync", once: true }
+);
+
+// Listen to all events
+emgr.onAny(async (event, slug) => {
+  console.log(`Event emitted: ${slug}`);
+});
+
+// Emit events
+await emgr.emit(
+  new UserCreatedEvent({
+    userId: "123",
+    email: "user@example.com",
+  })
+);
+
+// Execute async listeners
+await emgr.executeAsyncs();
+```
+
+## Integration with App
+
+The event manager is available on the app instance:
+
+```typescript
+const app = createApp({ connection });
+
+// Access event manager
+const emgr = app.emgr;
+
+// Listen to app events
+emgr.onEvent(App.Events.AppBuiltEvent, async (event) => {
+  console.log("App built");
+});
+
+// Listen to custom events
+emgr.registerEvent(UserCreatedEvent);
+emgr.onEvent(UserCreatedEvent, async (event) => {
+  console.log("User created:", event.params);
+});
+```

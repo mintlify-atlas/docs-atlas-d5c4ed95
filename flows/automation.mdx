@@ -1,0 +1,343 @@
+---
+title: "Workflow Automation"
+description: "Automate your workflows with triggers and scheduling"
+icon: "robot"
+---
+
+## Introduction
+
+Bknd's workflow system supports various automation patterns through triggers and scheduling. This allows you to run workflows automatically in response to events or on a schedule.
+
+## Trigger Types
+
+### HTTP Trigger
+
+Execute workflows via HTTP requests.
+
+```typescript
+{
+  trigger: {
+    type: "http",
+    method: "POST",
+    path: "/webhook",
+    auth: true  // Require authentication
+  }
+}
+```
+
+<ParamField path="type" type="string" required>
+  Must be `"http"`
+</ParamField>
+
+<ParamField path="method" type="string" default="GET">
+  HTTP method: GET, POST, PUT, DELETE, etc.
+</ParamField>
+
+<ParamField path="path" type="string" required>
+  URL path for the trigger endpoint
+</ParamField>
+
+<ParamField path="auth" type="boolean" default="false">
+  Whether to require authentication
+</ParamField>
+
+### Event Trigger
+
+Trigger workflows based on system events.
+
+```typescript
+{
+  trigger: {
+    type: "event",
+    event: "user.created"
+  }
+}
+```
+
+<Note>
+  Event triggers are planned for future releases.
+</Note>
+
+### Scheduled Trigger
+
+Run workflows on a schedule using cron expressions.
+
+```typescript
+{
+  trigger: {
+    type: "schedule",
+    cron: "0 0 * * *"  // Daily at midnight
+  }
+}
+```
+
+<Note>
+  Scheduled triggers are planned for future releases.
+</Note>
+
+## Common Automation Patterns
+
+### Webhook Processing
+
+Process incoming webhooks from external services:
+
+```typescript
+{
+  trigger: {
+    type: "http",
+    method: "POST",
+    path: "/webhooks/github"
+  },
+  tasks: [
+    {
+      id: "validate",
+      type: "transform",
+      config: {
+        input: "{{ trigger.body }}",
+        transform: "validateGithubWebhook(data)"
+      }
+    },
+    {
+      id: "process",
+      type: "database",
+      config: {
+        operation: "insert",
+        entity: "github_events",
+        data: "{{ validate.output }}"
+      }
+    },
+    {
+      id: "notify",
+      type: "http",
+      config: {
+        url: "{{ env.SLACK_WEBHOOK_URL }}",
+        method: "POST",
+        body: {
+          text: "New GitHub event: {{ validate.output.type }}"
+        }
+      }
+    }
+  ],
+  connections: [
+    { from: "validate", to: "process" },
+    { from: "process", to: "notify" }
+  ]
+}
+```
+
+### Data Synchronization
+
+Sync data between systems:
+
+```typescript
+{
+  trigger: {
+    type: "http",
+    method: "GET",
+    path: "/sync/users"
+  },
+  tasks: [
+    {
+      id: "fetch",
+      type: "http",
+      config: {
+        url: "https://api.external.com/users",
+        headers: {
+          "Authorization": "Bearer {{ env.EXTERNAL_API_KEY }}"
+        }
+      }
+    },
+    {
+      id: "transform",
+      type: "transform",
+      config: {
+        input: "{{ fetch.output }}",
+        transform: `data.map(user => ({
+          external_id: user.id,
+          name: user.name,
+          email: user.email,
+          synced_at: new Date().toISOString()
+        }))`
+      }
+    },
+    {
+      id: "save",
+      type: "database",
+      config: {
+        operation: "upsert",
+        entity: "users",
+        data: "{{ transform.output }}",
+        key: "external_id"
+      }
+    }
+  ]
+}
+```
+
+### Multi-Step API Workflows
+
+Chain multiple API calls:
+
+```typescript
+{
+  trigger: {
+    type: "http",
+    method: "POST",
+    path: "/process-order"
+  },
+  tasks: [
+    {
+      id: "validateOrder",
+      type: "http",
+      config: {
+        url: "{{ env.VALIDATION_API }}/validate",
+        method: "POST",
+        body: "{{ trigger.body }}"
+      }
+    },
+    {
+      id: "processPayment",
+      type: "http",
+      config: {
+        url: "{{ env.PAYMENT_API }}/charge",
+        method: "POST",
+        body: {
+          amount: "{{ validateOrder.output.total }}",
+          currency: "USD",
+          customer: "{{ trigger.body.customer_id }}"
+        }
+      }
+    },
+    {
+      id: "createOrder",
+      type: "database",
+      config: {
+        operation: "insert",
+        entity: "orders",
+        data: {
+          customer_id: "{{ trigger.body.customer_id }}",
+          total: "{{ validateOrder.output.total }}",
+          payment_id: "{{ processPayment.output.id }}",
+          status: "completed"
+        }
+      }
+    },
+    {
+      id: "sendConfirmation",
+      type: "http",
+      config: {
+        url: "{{ env.EMAIL_API }}/send",
+        method: "POST",
+        body: {
+          to: "{{ trigger.body.customer_email }}",
+          template: "order_confirmation",
+          data: "{{ createOrder.output }}"
+        }
+      }
+    }
+  ],
+  connections: [
+    { from: "validateOrder", to: "processPayment" },
+    { from: "processPayment", to: "createOrder" },
+    { from: "createOrder", to: "sendConfirmation" }
+  ]
+}
+```
+
+## Workflow Execution
+
+### Triggering Workflows
+
+Workflows with HTTP triggers are automatically available at their configured paths:
+
+```bash
+# Trigger a workflow
+curl -X POST http://localhost:3000/api/flows/webhook \
+  -H "Content-Type: application/json" \
+  -d '{"data": "example"}'
+```
+
+### Manual Execution
+
+You can also execute workflows manually via the API:
+
+```bash
+curl http://localhost:3000/api/flows/flow/myWorkflow/run
+```
+
+### Monitoring Execution
+
+Get workflow execution results:
+
+```typescript
+{
+  success: true,
+  time: 1234,  // Execution time in ms
+  errors: [],
+  response: { /* workflow output */ },
+  logs: [
+    { level: "info", message: "Task started", taskId: "task1" }
+  ]
+}
+```
+
+## Environment Variables
+
+Use environment variables for sensitive configuration:
+
+```typescript
+config: {
+  apiKey: "{{ env.API_KEY }}",
+  secret: "{{ env.API_SECRET }}"
+}
+```
+
+Set environment variables:
+
+```bash
+export API_KEY=your-api-key
+export API_SECRET=your-secret
+```
+
+## Security Considerations
+
+<Warning>
+  Always validate and sanitize data from external sources before using it in workflows.
+</Warning>
+
+<AccordionGroup>
+  <Accordion title="Authentication">
+    Enable authentication for HTTP triggers that process sensitive data or perform critical operations.
+  </Accordion>
+  
+  <Accordion title="Rate Limiting">
+    Consider implementing rate limiting for public webhook endpoints to prevent abuse.
+  </Accordion>
+  
+  <Accordion title="Input Validation">
+    Validate all inputs before processing them in workflows. Use transform tasks to sanitize data.
+  </Accordion>
+  
+  <Accordion title="Secrets Management">
+    Store API keys and secrets as environment variables, never hardcode them in workflow definitions.
+  </Accordion>
+</AccordionGroup>
+
+## Best Practices
+
+1. **Test workflows thoroughly** - Test each task individually and then test the complete workflow
+2. **Log important steps** - Add logging tasks to track workflow execution
+3. **Handle errors gracefully** - Use error handling strategies appropriate for each task
+4. **Keep workflows focused** - Break complex automation into multiple smaller workflows
+5. **Document workflows** - Use clear task IDs and add comments explaining the workflow purpose
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Overview" icon="workflow" href="/flows/overview">
+    Learn about the workflow system
+  </Card>
+  <Card title="Tasks" icon="cube" href="/flows/tasks">
+    Explore available tasks
+  </Card>
+</CardGroup>

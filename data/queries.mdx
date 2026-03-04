@@ -1,0 +1,550 @@
+---
+title: "Queries"
+description: "Query and filter your data with a powerful, type-safe API"
+---
+
+## Query API
+
+Bknd provides two main interfaces for working with data:
+
+- **Repository**: Read operations (queries)
+- **Mutator**: Write operations (create, update, delete)
+
+## Repository (Read Operations)
+
+The Repository handles all read operations for an entity:
+
+```typescript
+const repo = ctx.data.repo("users");
+// or
+const repo = ctx.data.repository("users");
+```
+
+### Find One
+
+Find a single record by ID:
+
+```typescript
+const user = await ctx.data.repo("users").findId(1);
+
+if (user.data) {
+  console.log(user.data.name);
+}
+```
+
+Find one by criteria:
+
+```typescript
+const user = await ctx.data.repo("users").findOne(
+  { email: "john@example.com" },
+  {
+    select: ["id", "name", "email"],
+  }
+);
+```
+
+### Find Many
+
+Query multiple records:
+
+```typescript
+const result = await ctx.data.repo("users").findMany({
+  where: { verified: true },
+  limit: 10,
+  offset: 0,
+  sort: { by: "name", dir: "asc" },
+  select: ["id", "name", "email"],
+});
+
+console.log(result.data); // Array of users
+console.log(result.meta.total); // Total count
+```
+
+### Query Options
+
+All query methods accept these options:
+
+```typescript
+type RepoQuery = {
+  where?: WhereQuery;      // Filter conditions
+  select?: string[];       // Fields to return
+  sort?: SortOptions;      // Sorting
+  limit?: number;          // Max records (default: 10)
+  offset?: number;         // Skip records (default: 0)
+  with?: WithOptions;      // Load relations
+  join?: string[];         // Explicit joins
+};
+```
+
+## Filtering with Where
+
+The `where` clause supports powerful filtering:
+
+### Simple Equality
+
+```typescript
+await ctx.data.repo("users").findMany({
+  where: {
+    name: "John Doe",
+    verified: true,
+  },
+});
+```
+
+### Comparison Operators
+
+```typescript
+await ctx.data.repo("products").findMany({
+  where: {
+    price: { $gte: 100, $lte: 500 },
+    quantity: { $gt: 0 },
+  },
+});
+```
+
+**Available operators:**
+
+- `$eq` - Equal to
+- `$ne` - Not equal to
+- `$gt` - Greater than
+- `$gte` - Greater than or equal
+- `$lt` - Less than
+- `$lte` - Less than or equal
+- `$in` - In array
+- `$nin` - Not in array
+- `$like` - Pattern match (SQL LIKE)
+- `$null` - Is null
+
+### Logical Operators
+
+```typescript
+// OR condition
+await ctx.data.repo("users").findMany({
+  where: {
+    $or: [
+      { age: { $gte: 18 } },
+      { verified: true },
+    ],
+  },
+});
+
+// AND condition (implicit)
+await ctx.data.repo("posts").findMany({
+  where: {
+    published: true,
+    featured: true,
+  },
+});
+
+// NOT condition
+await ctx.data.repo("users").findMany({
+  where: {
+    $not: { status: "banned" },
+  },
+});
+```
+
+### Pattern Matching
+
+```typescript
+// LIKE search
+await ctx.data.repo("users").findMany({
+  where: {
+    email: { $like: "%@gmail.com" },
+  },
+});
+
+// Multiple patterns
+await ctx.data.repo("posts").findMany({
+  where: {
+    title: { $like: "%tutorial%" },
+  },
+});
+```
+
+### Array Filters
+
+```typescript
+await ctx.data.repo("products").findMany({
+  where: {
+    category: { $in: ["electronics", "computers"] },
+    status: { $nin: ["discontinued", "out_of_stock"] },
+  },
+});
+```
+
+## Sorting
+
+Sort results by one or more fields:
+
+### Simple Sort
+
+```typescript
+await ctx.data.repo("users").findMany({
+  sort: { by: "name", dir: "asc" },
+});
+
+// String shorthand
+await ctx.data.repo("users").findMany({
+  sort: "name", // asc
+});
+
+await ctx.data.repo("users").findMany({
+  sort: "-name", // desc
+});
+```
+
+### Default Sort
+
+Each entity has a default sort defined in its configuration:
+
+```typescript
+const products = entity(
+  "products",
+  { name: text(), price: number() },
+  {
+    sort_field: "price",
+    sort_dir: "desc",
+  }
+);
+```
+
+## Selecting Fields
+
+Choose which fields to return:
+
+```typescript
+// Select specific fields
+await ctx.data.repo("users").findMany({
+  select: ["id", "name", "email"],
+});
+
+// All fields (default)
+await ctx.data.repo("users").findMany();
+```
+
+## Pagination
+
+Paginate results with `limit` and `offset`:
+
+```typescript
+// Page 1 (first 20 records)
+await ctx.data.repo("posts").findMany({
+  limit: 20,
+  offset: 0,
+});
+
+// Page 2 (next 20 records)
+await ctx.data.repo("posts").findMany({
+  limit: 20,
+  offset: 20,
+});
+
+// Page 3 (next 20 records)
+await ctx.data.repo("posts").findMany({
+  limit: 20,
+  offset: 40,
+});
+```
+
+## Loading Relations
+
+Load related data with the `with` option:
+
+```typescript
+// Load single relation
+await ctx.data.repo("posts").findMany({
+  with: { author: {} },
+});
+
+// Load multiple relations
+await ctx.data.repo("posts").findMany({
+  with: {
+    author: {},
+    comments: {},
+  },
+});
+
+// Nested relations
+await ctx.data.repo("posts").findMany({
+  with: {
+    author: {},
+    comments: {
+      with: {
+        user: {},
+      },
+    },
+  },
+});
+
+// String shorthand
+await ctx.data.repo("posts").findMany({
+  with: "author,comments",
+});
+```
+
+### Filter Related Data
+
+```typescript
+await ctx.data.repo("users").findMany({
+  with: {
+    posts: {
+      where: { published: true },
+      limit: 5,
+      sort: { by: "createdAt", dir: "desc" },
+    },
+  },
+});
+```
+
+## Counting Records
+
+Count records matching a condition:
+
+```typescript
+const result = await ctx.data.repo("users").count({
+  verified: true,
+});
+
+console.log(result.data.count); // 42
+```
+
+## Checking Existence
+
+Check if records exist:
+
+```typescript
+const result = await ctx.data.repo("users").exists({
+  email: "john@example.com",
+});
+
+if (result.data.exists) {
+  console.log("User exists!");
+}
+```
+
+## Mutator (Write Operations)
+
+The Mutator handles create, update, and delete operations:
+
+```typescript
+const mutator = ctx.data.mutator("users");
+```
+
+### Insert One
+
+Create a single record:
+
+```typescript
+const result = await ctx.data.mutator("users").insertOne({
+  name: "John Doe",
+  email: "john@example.com",
+  age: 30,
+});
+
+console.log(result.data); // Created user with id
+```
+
+### Insert Many
+
+Create multiple records at once:
+
+```typescript
+const result = await ctx.data.mutator("users").insertMany([
+  { name: "John", email: "john@example.com" },
+  { name: "Jane", email: "jane@example.com" },
+  { name: "Bob", email: "bob@example.com" },
+]);
+
+console.log(result.data); // Array of created users
+```
+
+### Update One
+
+Update a record by ID:
+
+```typescript
+const result = await ctx.data.mutator("users").updateOne(1, {
+  name: "John Smith",
+  verified: true,
+});
+
+console.log(result.data); // Updated user
+```
+
+### Update Where
+
+Update multiple records matching a condition:
+
+```typescript
+const result = await ctx.data.mutator("posts").updateWhere(
+  { published: true },
+  { featured: false }
+);
+
+console.log(result.data); // Array of updated posts
+```
+
+### Delete One
+
+Delete a record by ID:
+
+```typescript
+const result = await ctx.data.mutator("users").deleteOne(1);
+
+console.log(result.data); // Deleted user
+```
+
+### Delete Where
+
+Delete multiple records matching a condition:
+
+```typescript
+const result = await ctx.data.mutator("posts").deleteWhere({
+  published: false,
+  createdAt: { $lt: "2023-01-01" },
+});
+
+console.log(result.data); // Array of deleted posts
+```
+
+## Query Results
+
+All query methods return a result object:
+
+```typescript
+type RepositoryResult<T> = {
+  data: T;           // The actual data
+  meta: {
+    total?: number;  // Total count (for findMany)
+    limit?: number;  // Applied limit
+    offset?: number; // Applied offset
+  };
+};
+```
+
+### Accessing Data
+
+```typescript
+const result = await ctx.data.repo("users").findMany();
+
+// Get the data
+console.log(result.data); // Array of users
+
+// Get metadata
+console.log(result.meta.total); // Total count
+console.log(result.meta.limit); // 10
+console.log(result.meta.offset); // 0
+```
+
+## Advanced Queries
+
+### Query Builder
+
+For complex queries, you can access the underlying query builder:
+
+```typescript
+const repo = ctx.data.repo("users");
+
+// Build custom query
+const qb = repo.addOptionsToQueryBuilder(undefined, {
+  where: { verified: true },
+  limit: 10,
+});
+
+// Add custom logic
+const customQb = qb.where("age", ">", 18);
+
+// Execute
+const result = await repo.performQuery(customQb);
+```
+
+### Joins
+
+Explicitly join related tables:
+
+```typescript
+await ctx.data.repo("posts").findMany({
+  join: ["author"],
+  where: {
+    "author.verified": true,
+  },
+});
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Use indexes for filtering">
+    Index fields that you filter on frequently:
+    
+    ```typescript
+    import { index } from "bknd/data";
+    
+    em(
+      { users },
+      ({ index }, entities) => {
+        index(entities.users).on(["email"], true); // unique
+        index(entities.users).on(["verified"]);
+      }
+    );
+    ```
+  </Accordion>
+  
+  <Accordion title="Select only needed fields">
+    Don't fetch fields you don't need:
+    
+    ```typescript
+    // ✅ Good - only needed fields
+    await ctx.data.repo("users").findMany({
+      select: ["id", "name"],
+    });
+    
+    // ❌ Avoid - fetching all fields
+    const users = await ctx.data.repo("users").findMany();
+    const names = users.data.map(u => u.name);
+    ```
+  </Accordion>
+  
+  <Accordion title="Paginate large result sets">
+    Always use pagination for lists:
+    
+    ```typescript
+    const PAGE_SIZE = 20;
+    
+    await ctx.data.repo("posts").findMany({
+      limit: PAGE_SIZE,
+      offset: page * PAGE_SIZE,
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Use with instead of separate queries">
+    Load relations in one query:
+    
+    ```typescript
+    // ✅ Good - single query with relations
+    const posts = await ctx.data.repo("posts").findMany({
+      with: { author: {}, comments: {} },
+    });
+    
+    // ❌ Avoid - N+1 queries
+    const posts = await ctx.data.repo("posts").findMany();
+    for (const post of posts.data) {
+      post.author = await ctx.data.repo("users").findId(post.authorId);
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Relations" icon="link" href="/data/relations">
+    Learn about entity relations.
+  </Card>
+  
+  <Card title="Entities" icon="database" href="/data/entities">
+    Learn how to define entities.
+  </Card>
+</CardGroup>

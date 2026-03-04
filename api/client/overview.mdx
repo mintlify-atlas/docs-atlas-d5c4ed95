@@ -1,0 +1,195 @@
+---
+title: Client SDK Overview
+description: Overview of the Bknd Client SDK for building frontend applications
+---
+
+The Bknd Client SDK provides a comprehensive set of tools for integrating Bknd into your frontend applications. It includes a type-safe API client, React hooks for data fetching, and authentication utilities.
+
+## Installation
+
+The client SDK is included in the main Bknd package:
+
+```bash
+npm install bknd
+```
+
+## Quick Start
+
+Wrap your application with the `ClientProvider` to enable the hooks:
+
+```tsx
+import { ClientProvider } from 'bknd/client';
+
+function App() {
+  return (
+    <ClientProvider baseUrl="http://localhost:3000">
+      <YourApp />
+    </ClientProvider>
+  );
+}
+```
+
+Then use hooks in your components:
+
+```tsx
+import { useEntityQuery, useAuth } from 'bknd/client';
+
+function UserList() {
+  const { data, isLoading } = useEntityQuery('users');
+  const { user, login, logout } = useAuth();
+
+  if (isLoading) return <div>Loading...</div>;
+
+  return (
+    <div>
+      <p>Logged in as: {user?.email}</p>
+      <ul>
+        {data?.map(user => (
+          <li key={user.id}>{user.name}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+```
+
+## Core Concepts
+
+### Provider Pattern
+
+The SDK uses React Context to provide the API client to all components. The `ClientProvider` must wrap your component tree.
+
+### Type Safety
+
+All hooks and API methods are fully typed based on your database schema. Import the `DB` type to get autocomplete for entity names and fields.
+
+### SWR Integration
+
+Data fetching hooks use [SWR](https://swr.vercel.app/) for caching, revalidation, and optimistic updates. This provides:
+
+- Automatic request deduplication
+- Focus revalidation
+- Polling on interval
+- Request retry on error
+- Optimistic UI updates
+
+## Main Components
+
+<CardGroup cols={2}>
+  <Card title="Data Client" icon="database" href="/api/client/data-client">
+    Direct API client for CRUD operations
+  </Card>
+  <Card title="React Hooks" icon="react" href="/api/client/react-hooks">
+    React hooks for data fetching and mutations
+  </Card>
+</CardGroup>
+
+## Authentication
+
+The SDK handles authentication automatically:
+
+```tsx
+import { useAuth } from 'bknd/client';
+
+function LoginForm() {
+  const { login, user, logout } = useAuth();
+
+  const handleLogin = async (email: string, password: string) => {
+    const result = await login({ email, password });
+    if (result.user) {
+      console.log('Logged in:', result.user);
+    }
+  };
+
+  return user ? (
+    <button onClick={logout}>Logout</button>
+  ) : (
+    <form onSubmit={e => {
+      e.preventDefault();
+      handleLogin(e.target.email.value, e.target.password.value);
+    }}>
+      <input name="email" type="email" />
+      <input name="password" type="password" />
+      <button type="submit">Login</button>
+    </form>
+  );
+}
+```
+
+## Error Handling
+
+All API calls return a response object with an `ok` property:
+
+```tsx
+const { data, error } = useEntityQuery('users');
+
+if (error) {
+  return <div>Error: {error.message}</div>;
+}
+
+// Or with imperative API
+const api = useApi();
+const result = await api.data.createOne('users', { name: 'John' });
+
+if (!result.ok) {
+  console.error('Failed to create user:', result.status);
+}
+```
+
+## Storage Options
+
+You can configure custom storage for tokens:
+
+```tsx
+<ClientProvider
+  baseUrl="http://localhost:3000"
+  storage={{
+    getItem: async (key) => localStorage.getItem(key),
+    setItem: async (key, value) => localStorage.setItem(key, value),
+    removeItem: async (key) => localStorage.removeItem(key),
+  }}
+>
+  <App />
+</ClientProvider>
+```
+
+## Advanced Usage
+
+### Custom Fetcher
+
+Provide a custom fetch function for middleware or logging:
+
+```tsx
+const customFetcher = async (input: RequestInfo, init?: RequestInit) => {
+  console.log('Fetching:', input);
+  const response = await fetch(input, init);
+  console.log('Response:', response.status);
+  return response;
+};
+
+<ClientProvider baseUrl="http://localhost:3000" fetcher={customFetcher}>
+  <App />
+</ClientProvider>
+```
+
+### Multiple Instances
+
+Create multiple API clients for different backends:
+
+```tsx
+import { Api } from 'bknd/client';
+
+const primaryApi = new Api({ host: 'https://api.example.com' });
+const analyticsApi = new Api({ host: 'https://analytics.example.com' });
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Data Client API" icon="code" href="/api/client/data-client">
+    Learn about the imperative API client
+  </Card>
+  <Card title="React Hooks" icon="hook" href="/api/client/react-hooks">
+    Explore all available React hooks
+  </Card>
+</CardGroup>

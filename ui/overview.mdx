@@ -1,0 +1,100 @@
+---
+title: Admin UI Overview
+description: A comprehensive admin interface for managing your Bknd backend
+---
+
+## What is the Admin UI?
+
+The Bknd Admin UI is a pre-built React component that provides a complete administrative interface for managing your backend. It includes entity management, user authentication flows, and a customizable app shell with navigation.
+
+## Key Features
+
+- **Entity Management** - Browse, create, update, and delete records with automatically generated forms
+- **Schema-driven Forms** - JSON Schema-based forms that adapt to your data models
+- **Data Tables** - Sortable, pageable tables with row actions and search
+- **Theme Support** - Light, dark, and system themes built-in
+- **Customizable** - Override headers, footers, actions, and field renderers per entity
+- **Responsive** - Mobile-friendly with collapsible sidebars
+
+## Package Exports
+
+The Admin UI is available through multiple package exports:
+
+```typescript
+import Admin from 'bknd/ui'              // Main Admin component
+import { Button } from 'bknd/ui'          // UI components
+import { ClientProvider } from 'bknd/client' // Client provider
+import * as AppShell from 'bknd/ui'       // App shell components
+```
+
+## Quick Start
+
+```tsx
+import Admin from 'bknd/ui'
+import 'bknd/dist/main.css'
+
+function App() {
+  return (
+    <Admin
+      baseUrl="http://localhost:3000"
+      withProvider
+      config={{
+        theme: 'system',
+        basepath: '/admin'
+      }}
+    />
+  )
+}
+```
+
+## Configuration Options
+
+The Admin component accepts a `config` prop with these options:
+
+### Basic Config
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `basepath` | `string` | `/` | Base path for the admin UI routes |
+| `logo_return_path` | `string` | `/` | Path to navigate to when clicking the logo |
+| `theme` | `'light' \| 'dark' \| 'system'` | `'system'` | Theme mode |
+
+### Advanced Config
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `entities` | `BkndAdminEntitiesOptions` | Customize entity pages (headers, footers, actions, field renderers) |
+| `appShell` | `BkndAdminAppShellOptions` | Customize the app shell (user menu actions) |
+
+## Provider Options
+
+The `withProvider` prop controls whether the Admin component wraps itself in a `ClientProvider`:
+
+```tsx
+// Boolean - uses baseUrl from props
+<Admin withProvider baseUrl="http://localhost:3000" />
+
+// Object - pass ClientProvider props
+<Admin 
+  withProvider={{
+    baseUrl: "http://localhost:3000",
+    // additional ClientProvider options
+  }}
+/>
+
+// False - wrap Admin yourself (useful if you already have a ClientProvider)
+<ClientProvider baseUrl="http://localhost:3000">
+  <Admin withProvider={false} />
+</ClientProvider>
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Integration Guide" icon="plug" href="./integration">
+    Learn how to integrate the Admin UI into your app
+  </Card>
+  <Card title="UI Components" icon="grid" href="./components">
+    Explore the available UI components
+  </Card>
+</CardGroup>

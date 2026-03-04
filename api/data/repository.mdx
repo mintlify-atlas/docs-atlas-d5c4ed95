@@ -1,0 +1,402 @@
+---
+title: "Repository"
+description: "API reference for the Repository class - read operations for querying entity data"
+---
+
+## Overview
+
+The `Repository` class handles all read operations for an entity. It provides methods for querying, filtering, sorting, and loading related data with full type safety.
+
+## Constructor
+
+```typescript
+new Repository<TBD, TB>(
+  em: EntityManager<TBD>,
+  entity: Entity,
+  options?: RepositoryOptions
+)
+```
+
+<ParamField path="em" type="EntityManager<TBD>" required>
+  The EntityManager instance managing the entities
+</ParamField>
+
+<ParamField path="entity" type="Entity" required>
+  The entity this repository operates on
+</ParamField>
+
+<ParamField path="options" type="RepositoryOptions">
+  Optional configuration:
+  - `silent?: boolean` - Suppress console warnings
+  - `includeCounts?: boolean` - Include total counts in results
+  - `emgr?: EventManager` - Custom event manager
+</ParamField>
+
+## Methods
+
+### findId
+
+Find a single record by its primary key.
+
+```typescript
+async findId(
+  id: PrimaryFieldType,
+  options?: Partial<Omit<RepoQuery, "where" | "limit" | "offset">>
+): Promise<RepositoryResult<TBD[TB] | undefined>>
+```
+
+<ParamField path="id" type="number | string" required>
+  The primary key value to search for
+</ParamField>
+
+<ParamField path="options" type="Partial<RepoQuery>">
+  Query options (select, with, join, sort)
+</ParamField>
+
+<ResponseField name="data" type="TBD[TB] | undefined">
+  The found record or undefined if not found
+</ResponseField>
+
+<ResponseField name="meta" type="object">
+  Metadata about the query
+</ResponseField>
+
+**Example:**
+
+```typescript
+const result = await ctx.data.repo("users").findId(1, {
+  select: ["id", "name", "email"],
+  with: { posts: {} },
+});
+
+if (result.data) {
+  console.log(result.data.name);
+}
+```
+
+### findOne
+
+Find a single record matching the where clause.
+
+```typescript
+async findOne(
+  where: RepoQuery["where"],
+  options?: Partial<Omit<RepoQuery, "where" | "limit" | "offset">>
+): Promise<RepositoryResult<TBD[TB] | undefined>>
+```
+
+<ParamField path="where" type="WhereQuery" required>
+  Filter conditions to match
+</ParamField>
+
+<ParamField path="options" type="Partial<RepoQuery>">
+  Query options (select, with, join, sort)
+</ParamField>
+
+<ResponseField name="data" type="TBD[TB] | undefined">
+  The first matching record or undefined
+</ResponseField>
+
+**Example:**
+
+```typescript
+const result = await ctx.data.repo("users").findOne(
+  { email: "john@example.com" },
+  { select: ["id", "name", "verified"] }
+);
+```
+
+### findMany
+
+Query multiple records with filtering, sorting, and pagination.
+
+```typescript
+async findMany(
+  options?: Partial<RepoQuery>
+): Promise<RepositoryResult<TBD[TB][]>>
+```
+
+<ParamField path="options" type="RepoQuery">
+  Complete query configuration:
+  - `where?: WhereQuery` - Filter conditions
+  - `select?: string[]` - Fields to return
+  - `sort?: { by: string; dir: "asc" | "desc" }` - Sort order
+  - `limit?: number` - Max records (default: 10)
+  - `offset?: number` - Skip records (default: 0)
+  - `with?: Record<string, RepoQuery>` - Load relations
+  - `join?: string[]` - Explicit joins
+</ParamField>
+
+<ResponseField name="data" type="TBD[TB][]">
+  Array of matching records
+</ResponseField>
+
+<ResponseField name="meta" type="object">
+  - `total?: number` - Total count of matching records
+  - `limit?: number` - Applied limit
+  - `offset?: number` - Applied offset
+</ResponseField>
+
+**Example:**
+
+```typescript
+const result = await ctx.data.repo("users").findMany({
+  where: { verified: true },
+  select: ["id", "name", "email"],
+  sort: { by: "name", dir: "asc" },
+  limit: 20,
+  offset: 0,
+  with: { posts: { limit: 5 } },
+});
+
+console.log(result.data); // Array of users
+console.log(result.meta.total); // Total count
+```
+
+### findManyByReference
+
+Query related records through a relation reference.
+
+```typescript
+async findManyByReference(
+  id: PrimaryFieldType,
+  reference: string,
+  options?: Partial<Omit<RepoQuery, "limit" | "offset">>
+): Promise<RepositoryResult<EntityData>>
+```
+
+<ParamField path="id" type="number | string" required>
+  The primary key of the source record
+</ParamField>
+
+<ParamField path="reference" type="string" required>
+  The relation reference name (e.g., "posts", "comments")
+</ParamField>
+
+<ParamField path="options" type="Partial<RepoQuery>">
+  Additional query options
+</ParamField>
+
+<ResponseField name="data" type="EntityData[]">
+  Array of related records
+</ResponseField>
+
+**Example:**
+
+```typescript
+// Get all posts for user with id 1
+const result = await ctx.data.repo("users").findManyByReference(
+  1,
+  "posts",
+  {
+    where: { published: true },
+    sort: { by: "createdAt", dir: "desc" },
+  }
+);
+```
+
+### count
+
+Count records matching the where clause.
+
+```typescript
+async count(
+  where?: RepoQuery["where"]
+): Promise<RepositoryResult<{ count: number }>>
+```
+
+<ParamField path="where" type="WhereQuery">
+  Optional filter conditions
+</ParamField>
+
+<ResponseField name="data.count" type="number">
+  The number of matching records
+</ResponseField>
+
+**Example:**
+
+```typescript
+const result = await ctx.data.repo("users").count({
+  verified: true,
+});
+
+console.log(result.data.count); // 42
+```
+
+### exists
+
+Check if any records exist matching the where clause.
+
+```typescript
+async exists(
+  where: Required<RepoQuery>["where"]
+): Promise<RepositoryResult<{ exists: boolean }>>
+```
+
+<ParamField path="where" type="WhereQuery" required>
+  Filter conditions to check
+</ParamField>
+
+<ResponseField name="data.exists" type="boolean">
+  True if at least one matching record exists
+</ResponseField>
+
+**Example:**
+
+```typescript
+const result = await ctx.data.repo("users").exists({
+  email: "john@example.com",
+});
+
+if (result.data.exists) {
+  console.log("User with that email already exists");
+}
+```
+
+### addOptionsToQueryBuilder
+
+Build a Kysely query with repository options. Useful for advanced custom queries.
+
+```typescript
+addOptionsToQueryBuilder(
+  qb?: RepositoryQB,
+  options?: Partial<RepoQuery>,
+  config?: {
+    validate?: boolean;
+    ignore?: (keyof RepoQuery)[];
+    alias?: string;
+    defaults?: Pick<RepoQuery, "limit" | "offset">;
+  }
+): RepositoryQB
+```
+
+<ParamField path="qb" type="SelectQueryBuilder">
+  Existing query builder (creates new if omitted)
+</ParamField>
+
+<ParamField path="options" type="Partial<RepoQuery>">
+  Query options to apply
+</ParamField>
+
+<ParamField path="config" type="object">
+  - `validate?: boolean` - Validate options (default: true)
+  - `ignore?: string[]` - Options to skip
+  - `alias?: string` - Table alias
+  - `defaults?: object` - Default limit/offset
+</ParamField>
+
+<ResponseField name="return" type="SelectQueryBuilder">
+  The configured query builder
+</ResponseField>
+
+**Example:**
+
+```typescript
+const repo = ctx.data.repo("users");
+
+// Build custom query
+const qb = repo.addOptionsToQueryBuilder(undefined, {
+  where: { verified: true },
+  limit: 10,
+});
+
+// Add custom logic
+const customQb = qb.where("age", ">", 18);
+
+// Execute
+const result = await repo.performQuery(customQb);
+```
+
+## Query Options Reference
+
+### RepoQuery Type
+
+```typescript
+type RepoQuery = {
+  where?: WhereQuery;
+  select?: string[];
+  sort?: { by: string; dir: "asc" | "desc" };
+  limit?: number;
+  offset?: number;
+  with?: Record<string, RepoQuery>;
+  join?: string[];
+};
+```
+
+### WhereQuery Operators
+
+The `where` clause supports these operators:
+
+- `$eq` - Equal to
+- `$ne` - Not equal to
+- `$gt` - Greater than
+- `$gte` - Greater than or equal
+- `$lt` - Less than
+- `$lte` - Less than or equal
+- `$in` - Value in array
+- `$nin` - Value not in array
+- `$like` - Pattern match (SQL LIKE)
+- `$null` - Is null
+- `$or` - Logical OR
+- `$not` - Logical NOT
+
+**Example:**
+
+```typescript
+await ctx.data.repo("products").findMany({
+  where: {
+    price: { $gte: 100, $lte: 500 },
+    category: { $in: ["electronics", "computers"] },
+    name: { $like: "%laptop%" },
+    $or: [
+      { featured: true },
+      { discount: { $gt: 0 } },
+    ],
+  },
+});
+```
+
+## Events
+
+The Repository emits events during query operations:
+
+- `RepositoryFindOneBefore` - Before findOne/findId
+- `RepositoryFindOneAfter` - After findOne/findId
+- `RepositoryFindManyBefore` - Before findMany
+- `RepositoryFindManyAfter` - After findMany
+
+**Example:**
+
+```typescript
+const em = ctx.data;
+
+em.emgr.on(Repository.Events.RepositoryFindManyBefore, async (event) => {
+  console.log("Querying entity:", event.params.entity.name);
+  console.log("With options:", event.params.options);
+});
+```
+
+## Type Safety
+
+The Repository is fully type-safe when used with your database schema:
+
+```typescript
+import type { DB } from "./data";
+
+// Typed repository
+const repo = ctx.data.repo("users");
+const result = await repo.findMany();
+
+// result.data is typed as DB["users"][]
+result.data.forEach((user) => {
+  console.log(user.id); // ✅ Type-safe
+  console.log(user.name); // ✅ Type-safe
+  // console.log(user.invalid); // ❌ Type error
+});
+```
+
+## See Also
+
+- [Mutator](/api/data/repository) - Write operations
+- [EntityManager](/api/data/entity-manager) - Entity management
+- [Queries Guide](/data/queries) - Query examples and patterns

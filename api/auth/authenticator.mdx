@@ -1,0 +1,372 @@
+---
+title: Authenticator
+description: Core authentication class for managing user authentication and JWT tokens
+---
+
+The `Authenticator` class is the core authentication manager in Bknd. It handles user authentication, JWT token generation and verification, cookie management, and integration with authentication strategies.
+
+## Constructor
+
+```typescript
+new Authenticator(
+  strategies: Record<string, AuthStrategy>,
+  userPool: UserPool,
+  config?: AuthConfig
+)
+```
+
+<ParamField path="strategies" type="Record<string, AuthStrategy>" required>
+  A collection of authentication strategies (e.g., password, OAuth) keyed by name
+</ParamField>
+
+<ParamField path="userPool" type="UserPool" required>
+  User pool implementation with `findBy` and `create` methods for user management
+</ParamField>
+
+<ParamField path="config" type="AuthConfig">
+  Configuration options for JWT, cookies, and default roles
+  
+  <ParamField path="config.jwt" type="object">
+    JWT token configuration
+    
+    <ParamField path="config.jwt.secret" type="string" required>
+      Secret key for signing JWT tokens
+    </ParamField>
+    
+    <ParamField path="config.jwt.alg" type="'HS256' | 'HS384' | 'HS512'" default="HS256">
+      JWT signing algorithm
+    </ParamField>
+    
+    <ParamField path="config.jwt.expires" type="number">
+      Token expiration time in seconds
+    </ParamField>
+    
+    <ParamField path="config.jwt.issuer" type="string">
+      JWT issuer claim
+    </ParamField>
+    
+    <ParamField path="config.jwt.fields" type="string[]" default="['id', 'email', 'role']">
+      User fields to include in JWT payload
+    </ParamField>
+  </ParamField>
+  
+  <ParamField path="config.cookie" type="object">
+    Cookie configuration for browser sessions
+    
+    <ParamField path="config.cookie.domain" type="string">
+      Cookie domain
+    </ParamField>
+    
+    <ParamField path="config.cookie.path" type="string" default="/">
+      Cookie path
+    </ParamField>
+    
+    <ParamField path="config.cookie.sameSite" type="'strict' | 'lax' | 'none'" default="lax">
+      SameSite cookie attribute
+    </ParamField>
+    
+    <ParamField path="config.cookie.secure" type="boolean" default={true}>
+      Require HTTPS for cookies
+    </ParamField>
+    
+    <ParamField path="config.cookie.httpOnly" type="boolean" default={true}>
+      Prevent JavaScript access to cookies
+    </ParamField>
+    
+    <ParamField path="config.cookie.expires" type="number" default={604800}>
+      Cookie expiration in seconds (default: 1 week)
+    </ParamField>
+    
+    <ParamField path="config.cookie.renew" type="boolean" default={true}>
+      Automatically renew cookie on requests
+    </ParamField>
+    
+    <ParamField path="config.cookie.pathSuccess" type="string" default="/">
+      Redirect path after successful authentication
+    </ParamField>
+    
+    <ParamField path="config.cookie.pathLoggedOut" type="string" default="/">
+      Redirect path after logout
+    </ParamField>
+  </ParamField>
+  
+  <ParamField path="config.default_role_register" type="string">
+    Default role assigned to new users during registration
+  </ParamField>
+</ParamField>
+
+## Methods
+
+### resolveLogin
+
+Handle user login flow with a given authentication strategy.
+
+```typescript
+async resolveLogin(
+  c: Context,
+  strategy: AuthStrategy,
+  profile: Partial<SafeUser>,
+  verify: (user: User) => Promise<void>,
+  opts?: AuthResolveOptions
+): Promise<Response>
+```
+
+<ParamField path="c" type="Context" required>
+  Hono context object
+</ParamField>
+
+<ParamField path="strategy" type="AuthStrategy" required>
+  Authentication strategy to use
+</ParamField>
+
+<ParamField path="profile" type="Partial<SafeUser>" required>
+  User profile data (must include identifier field)
+</ParamField>
+
+<ParamField path="verify" type="(user: User) => Promise<void>" required>
+  Verification function to validate user credentials
+</ParamField>
+
+<ParamField path="opts" type="AuthResolveOptions">
+  Additional options
+  
+  <ParamField path="opts.identifier" type="string" default="email">
+    Field to use for user identification
+  </ParamField>
+  
+  <ParamField path="opts.redirect" type="string">
+    Custom redirect URL after login
+  </ParamField>
+  
+  <ParamField path="opts.forceJsonResponse" type="boolean" default={false}>
+    Force JSON response instead of redirect
+  </ParamField>
+</ParamField>
+
+<ResponseField name="response" type="Response">
+  Returns JSON with user and token, or redirects to success page
+</ResponseField>
+
+### resolveRegister
+
+Handle user registration flow with a given authentication strategy.
+
+```typescript
+async resolveRegister(
+  c: Context,
+  strategy: AuthStrategy,
+  profile: CreateUser,
+  verify: (user: User) => Promise<void>,
+  opts?: AuthResolveOptions
+): Promise<Response>
+```
+
+<ParamField path="c" type="Context" required>
+  Hono context object
+</ParamField>
+
+<ParamField path="strategy" type="AuthStrategy" required>
+  Authentication strategy to use
+</ParamField>
+
+<ParamField path="profile" type="CreateUser" required>
+  User profile data including required identifier and `strategy_value`
+</ParamField>
+
+<ParamField path="verify" type="(user: User) => Promise<void>" required>
+  Post-registration verification function
+</ParamField>
+
+<ParamField path="opts" type="AuthResolveOptions">
+  Same options as `resolveLogin`
+</ParamField>
+
+<ResponseField name="response" type="Response">
+  Returns JSON with user and token, or redirects to success page
+</ResponseField>
+
+### strategy
+
+Get a registered authentication strategy by name.
+
+```typescript
+strategy<StrategyName extends keyof Strategies>(
+  strategy: StrategyName
+): AuthStrategy
+```
+
+<ParamField path="strategy" type="string" required>
+  Name of the registered strategy
+</ParamField>
+
+<ResponseField name="strategy" type="AuthStrategy">
+  The requested authentication strategy instance
+</ResponseField>
+
+### jwt
+
+Generate a JWT token for a user.
+
+```typescript
+async jwt(user: SafeUser | ProfileExchange): Promise<string>
+```
+
+<ParamField path="user" type="SafeUser | ProfileExchange" required>
+  User data to encode in the token
+</ParamField>
+
+<ResponseField name="token" type="string">
+  Signed JWT token string
+</ResponseField>
+
+### verify
+
+Verify and decode a JWT token.
+
+```typescript
+async verify(jwt: string): Promise<AuthClaims | undefined>
+```
+
+<ParamField path="jwt" type="string" required>
+  JWT token to verify
+</ParamField>
+
+<ResponseField name="claims" type="AuthClaims | undefined">
+  Decoded token claims if valid, undefined otherwise
+</ResponseField>
+
+### logout
+
+Log out the current user by clearing authentication cookie.
+
+```typescript
+async logout(c: Context): Promise<void>
+```
+
+<ParamField path="c" type="Context" required>
+  Hono context object
+</ParamField>
+
+### resolveAuthFromRequest
+
+Extract and verify authentication from request headers or cookies.
+
+```typescript
+async resolveAuthFromRequest(
+  c: Context | Request | Headers
+): Promise<SafeUser | undefined>
+```
+
+<ParamField path="c" type="Context | Request | Headers" required>
+  Request context, Request object, or Headers object
+</ParamField>
+
+<ResponseField name="user" type="SafeUser | undefined">
+  Authenticated user if valid token found, undefined otherwise
+</ResponseField>
+
+## Example Usage
+
+### Basic Setup
+
+```typescript
+import { Authenticator, PasswordStrategy } from 'bknd';
+
+const authenticator = new Authenticator(
+  {
+    password: new PasswordStrategy({
+      hashing: 'bcrypt',
+      minLength: 8,
+    }),
+  },
+  userPool,
+  {
+    jwt: {
+      secret: process.env.JWT_SECRET,
+      expires: 60 * 60 * 24 * 7, // 1 week
+      fields: ['id', 'email', 'role'],
+    },
+    cookie: {
+      secure: true,
+      httpOnly: true,
+      sameSite: 'lax',
+    },
+    default_role_register: 'user',
+  }
+);
+```
+
+### Login Handler
+
+```typescript
+app.post('/auth/login', async (c) => {
+  const { email, password } = await c.req.json();
+  const strategy = authenticator.strategy('password');
+  
+  return authenticator.resolveLogin(
+    c,
+    strategy,
+    { email },
+    strategy.verify(password),
+    { forceJsonResponse: true }
+  );
+});
+```
+
+### Verify Authentication
+
+```typescript
+app.use('/api/*', async (c, next) => {
+  const user = await authenticator.resolveAuthFromRequest(c);
+  
+  if (!user) {
+    return c.json({ error: 'Unauthorized' }, 401);
+  }
+  
+  c.set('user', user);
+  await next();
+});
+```
+
+### Generate Token Manually
+
+```typescript
+const user = { id: 1, email: 'user@example.com', role: 'admin' };
+const token = await authenticator.jwt(user);
+
+// Verify token later
+const claims = await authenticator.verify(token);
+console.log(claims); // { id: 1, email: '...', role: 'admin', iat: ..., exp: ... }
+```
+
+## Types
+
+### SafeUser
+
+User object without sensitive `strategy_value` field.
+
+```typescript
+type SafeUser = Omit<User, 'strategy_value'>;
+```
+
+### AuthResponse
+
+Authentication response containing user and token.
+
+```typescript
+type AuthResponse = {
+  user: SafeUser;
+  token: string;
+};
+```
+
+### UserPool
+
+Interface for user persistence layer.
+
+```typescript
+interface UserPool {
+  findBy: (strategy: string, prop: keyof SafeUser, value: string | number) => Promise<User>;
+  create: (strategy: string, user: CreateUser) => Promise<User>;
+}
+```

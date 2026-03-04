@@ -1,0 +1,550 @@
+---
+title: Docker Deployment
+description: Deploy Bknd in Docker containers for consistent and portable environments
+---
+
+## Overview
+
+Docker provides a containerized deployment option for Bknd, ensuring consistent environments across development, staging, and production. This guide covers both using the official Bknd Docker image and creating custom containers.
+
+## Official Bknd Image
+
+### Quick Start
+
+Run Bknd with a single command:
+
+```bash
+docker run -p 1337:1337 -v bknd-data:/data bknd/bknd:latest
+```
+
+Access at `http://localhost:1337`.
+
+### With Custom Configuration
+
+```bash
+docker run -p 1337:1337 \
+  -v bknd-data:/data \
+  -e DB_URL="file:/data/data.db" \
+  -e JWT_SECRET="your-secret-key" \
+  bknd/bknd:latest
+```
+
+### Environment Variables
+
+- `DB_URL` - Database connection URL (default: `file:/data/data.db`)
+- `DB_TOKEN` - Database authentication token (for remote databases)
+- `JWT_SECRET` - Secret for JWT signing
+- `PORT` - Server port (default: 1337)
+- `ARGS` - Additional CLI arguments
+
+### Docker Compose
+
+Create `docker-compose.yml`:
+
+```yaml
+version: '3.8'
+
+services:
+  bknd:
+    image: bknd/bknd:latest
+    ports:
+      - "1337:1337"
+    volumes:
+      - bknd-data:/data
+    environment:
+      - DB_URL=file:/data/data.db
+      - JWT_SECRET=${JWT_SECRET}
+    restart: unless-stopped
+
+volumes:
+  bknd-data:
+```
+
+Run:
+
+```bash
+docker compose up -d
+```
+
+## Custom Docker Image
+
+For applications with custom code, create your own Dockerfile.
+
+### Example: Node.js Application
+
+Create `Dockerfile`:
+
+```dockerfile
+# Build stage
+FROM node:24 as builder
+WORKDIR /app
+
+# Install dependencies
+COPY package*.json ./
+RUN npm ci --omit=dev
+
+# Copy application code
+COPY . .
+
+# Final stage
+FROM node:24-alpine
+WORKDIR /app
+
+# Install PM2 for process management
+RUN npm install -g pm2
+
+# Copy from builder
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/index.js ./
+
+# Create data directory
+RUN mkdir -p /data
+
+EXPOSE 3000
+
+CMD ["pm2-runtime", "index.js"]
+```
+
+Create `.dockerignore`:
+
+```
+node_modules
+npm-debug.log
+.git
+.env
+*.db
+data/
+dist/
+```
+
+Build and run:
+
+```bash
+# Build
+docker build -t my-bknd-app .
+
+# Run
+docker run -p 3000:3000 -v app-data:/data my-bknd-app
+```
+
+### Example: React Router Application
+
+For a full-stack React Router app, use multi-stage builds:
+
+```dockerfile
+# Development dependencies stage
+FROM node:20-alpine AS development-dependencies-env
+COPY . /app
+WORKDIR /app
+RUN npm ci
+
+# Production dependencies stage
+FROM node:20-alpine AS production-dependencies-env
+COPY ./package.json package-lock.json /app/
+WORKDIR /app
+RUN npm ci --omit=dev
+
+# Build stage
+FROM node:20-alpine AS build-env
+COPY . /app/
+COPY --from=development-dependencies-env /app/node_modules /app/node_modules
+WORKDIR /app
+RUN npm run build
+
+# Final stage
+FROM node:20-alpine
+COPY ./package.json package-lock.json /app/
+COPY --from=production-dependencies-env /app/node_modules /app/node_modules
+COPY --from=build-env /app/build /app/build
+WORKDIR /app
+CMD ["npm", "run", "start"]
+```
+
+This is based on the [React Router example](https://github.com/bknd/bknd/tree/main/examples/react-router/Dockerfile).
+
+## Docker Compose with Database
+
+### SQLite (Simple)
+
+```yaml
+version: '3.8'
+
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      - app-data:/app/data
+      - uploads:/app/uploads
+    environment:
+      - DB_URL=file:/app/data/data.db
+      - JWT_SECRET=${JWT_SECRET}
+    restart: unless-stopped
+
+volumes:
+  app-data:
+  uploads:
+```
+
+### PostgreSQL
+
+```yaml
+version: '3.8'
+
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    depends_on:
+      - db
+    environment:
+      - DATABASE_URL=postgresql://bknd:password@db:5432/bknd
+      - JWT_SECRET=${JWT_SECRET}
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=bknd
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=bknd
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+```
+
+### With Redis (for sessions/caching)
+
+```yaml
+version: '3.8'
+
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    depends_on:
+      - db
+      - redis
+    environment:
+      - DATABASE_URL=postgresql://bknd:password@db:5432/bknd
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=bknd
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=bknd
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+```
+
+## Production Best Practices
+
+### 1. Use Multi-Stage Builds
+
+Reduce image size by separating build and runtime dependencies:
+
+```dockerfile
+FROM node:24 as builder
+# Build steps...
+
+FROM node:24-alpine
+# Only copy necessary files
+```
+
+### 2. Non-Root User
+
+Run as non-root for security:
+
+```dockerfile
+FROM node:24-alpine
+
+# Create app user
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nodejs -u 1001
+
+WORKDIR /app
+COPY --chown=nodejs:nodejs . .
+
+USER nodejs
+EXPOSE 3000
+CMD ["node", "index.js"]
+```
+
+### 3. Health Checks
+
+Add health checks for orchestration:
+
+```dockerfile
+HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
+  CMD node healthcheck.js
+```
+
+```javascript
+// healthcheck.js
+import http from 'http';
+
+const options = {
+  host: 'localhost',
+  port: 3000,
+  path: '/health',
+  timeout: 2000
+};
+
+const request = http.request(options, (res) => {
+  process.exit(res.statusCode === 200 ? 0 : 1);
+});
+
+request.on('error', () => process.exit(1));
+request.end();
+```
+
+### 4. Secrets Management
+
+Use Docker secrets or environment files:
+
+```bash
+# Create secret
+echo "my-secret-key" | docker secret create jwt_secret -
+
+# Use in service
+docker service create \
+  --name bknd \
+  --secret jwt_secret \
+  -e JWT_SECRET_FILE=/run/secrets/jwt_secret \
+  bknd/bknd:latest
+```
+
+### 5. Volume Management
+
+Persist data with named volumes:
+
+```bash
+# Create volume
+docker volume create bknd-data
+
+# Backup
+docker run --rm -v bknd-data:/data -v $(pwd):/backup alpine tar czf /backup/backup.tar.gz -C /data .
+
+# Restore
+docker run --rm -v bknd-data:/data -v $(pwd):/backup alpine tar xzf /backup/backup.tar.gz -C /data
+```
+
+## Orchestration
+
+### Docker Swarm
+
+Deploy with Docker Swarm:
+
+```bash
+# Initialize swarm
+docker swarm init
+
+# Deploy stack
+docker stack deploy -c docker-compose.yml bknd
+
+# Scale
+docker service scale bknd_app=3
+```
+
+### Kubernetes
+
+Example deployment:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bknd
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: bknd
+  template:
+    metadata:
+      labels:
+        app: bknd
+    spec:
+      containers:
+      - name: bknd
+        image: my-bknd-app:latest
+        ports:
+        - containerPort: 3000
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: bknd-secrets
+              key: database-url
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: bknd-secrets
+              key: jwt-secret
+        volumeMounts:
+        - name: uploads
+          mountPath: /app/uploads
+      volumes:
+      - name: uploads
+        persistentVolumeClaim:
+          claimName: bknd-uploads
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bknd
+spec:
+  selector:
+    app: bknd
+  ports:
+  - port: 80
+    targetPort: 3000
+  type: LoadBalancer
+```
+
+## Monitoring
+
+### Logs
+
+```bash
+# View logs
+docker logs bknd-container
+
+# Follow logs
+docker logs -f bknd-container
+
+# Last 100 lines
+docker logs --tail 100 bknd-container
+```
+
+### Metrics
+
+Use Docker stats:
+
+```bash
+docker stats bknd-container
+```
+
+Or integrate with Prometheus:
+
+```yaml
+services:
+  app:
+    # ... app config
+    
+  prometheus:
+    image: prom/prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+```
+
+## Development Workflow
+
+### Hot Reload
+
+Mount source code for development:
+
+```bash
+docker run -p 3000:3000 \
+  -v $(pwd):/app \
+  -v /app/node_modules \
+  my-bknd-app npm run dev
+```
+
+Or in `docker-compose.yml`:
+
+```yaml
+services:
+  app:
+    build: .
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: npm run dev
+```
+
+### CI/CD Integration
+
+```yaml
+# .github/workflows/docker.yml
+name: Docker Build
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Build image
+        run: docker build -t my-bknd-app .
+      
+      - name: Push to registry
+        run: |
+          echo ${{ secrets.DOCKER_PASSWORD }} | docker login -u ${{ secrets.DOCKER_USERNAME }} --password-stdin
+          docker tag my-bknd-app ${{ secrets.DOCKER_USERNAME }}/my-bknd-app:latest
+          docker push ${{ secrets.DOCKER_USERNAME }}/my-bknd-app:latest
+```
+
+## Troubleshooting
+
+### Container Exits Immediately
+
+Check logs:
+
+```bash
+docker logs container-name
+```
+
+### Permission Issues
+
+Ensure volumes have correct permissions:
+
+```bash
+docker run --rm -v bknd-data:/data alpine chown -R 1001:1001 /data
+```
+
+### Network Issues
+
+Check container networking:
+
+```bash
+docker network ls
+docker network inspect bridge
+```
+
+## Example Projects
+
+- [React Router + Docker](https://github.com/bknd/bknd/tree/main/examples/react-router/Dockerfile)
+- [Official Bknd Docker Image](https://github.com/bknd/bknd/tree/main/docker)
+
+## Next Steps
+
+- Learn about [standalone deployment](/deployment/standalone)
+- Explore [cloud platforms](/deployment/cloudflare)
+- Configure [authentication](/auth/overview)
+- Set up [media storage](/media/overview)

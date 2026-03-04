@@ -1,0 +1,326 @@
+---
+title: Cloudflare Workers Deployment
+description: Deploy Bknd on Cloudflare Workers with D1 and R2 storage
+---
+
+## Overview
+
+Cloudflare Workers provides a serverless platform to run your Bknd backend globally with low latency. This guide covers deployment using Cloudflare D1 (SQL database) and R2 (object storage).
+
+## Prerequisites
+
+- Cloudflare account
+- Node.js 18+ installed
+- Wrangler CLI installed: `npm install -g wrangler`
+- Logged in to Wrangler: `wrangler login`
+
+## Quick Start
+
+### 1. Create Your Worker
+
+Create a new directory and set up your project:
+
+```bash
+mkdir my-bknd-worker
+cd my-bknd-worker
+npm init -y
+npm install bknd wrangler
+```
+
+### 2. Configure wrangler.json
+
+Create a `wrangler.json` file:
+
+```json
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "my-bknd-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-08-03",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "minify": true,
+  "assets": {
+    "directory": "./node_modules/bknd/dist/static"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "my-bknd-db",
+      "database_id": "<your-database-id>"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "my-bknd-bucket"
+    }
+  ]
+}
+```
+
+### 3. Create Database and Bucket
+
+**Create a D1 database:**
+
+```bash
+wrangler d1 create my-bknd-db
+```
+
+Copy the `database_id` from the output and update your `wrangler.json`.
+
+**Create an R2 bucket (for file uploads):**
+
+```bash
+wrangler r2 bucket create my-bknd-bucket
+```
+
+### 4. Create Your Worker Entry Point
+
+Create `src/index.ts`:
+
+```typescript
+import { serve } from "bknd/adapter/cloudflare";
+import config from "../config";
+
+export default serve(config);
+```
+
+### 5. Configure Bknd
+
+Create `config.ts`:
+
+```typescript
+import type { CloudflareBkndConfig } from "bknd/adapter/cloudflare";
+
+export default {
+  config: {
+    auth: {
+      enabled: true,
+      jwt: {
+        issuer: "my-app",
+        secret: "your-secret-key-change-in-production",
+      },
+    },
+    media: {
+      enabled: true,
+      adapter: {
+        type: "r2",
+        config: {
+          bucket: "BUCKET", // matches the binding name
+        },
+      },
+    },
+  },
+} as const satisfies CloudflareBkndConfig;
+```
+
+### 6. Update package.json
+
+```json
+{
+  "name": "my-bknd-worker",
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "typegen": "wrangler types"
+  },
+  "dependencies": {
+    "bknd": "latest"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "wrangler": "^4.34.0"
+  }
+}
+```
+
+### 7. Deploy
+
+```bash
+# Deploy to Cloudflare
+npm run deploy
+```
+
+Your Bknd backend is now live on Cloudflare Workers!
+
+## Development
+
+Run locally with Wrangler dev server:
+
+```bash
+npm run dev
+```
+
+This starts a local server at `http://localhost:8787` with hot reload.
+
+## Environment Variables
+
+For sensitive configuration, use environment variables:
+
+### Add Secrets via CLI
+
+```bash
+wrangler secret put JWT_SECRET
+wrangler secret put AUTH_TOKEN
+```
+
+### Use in Config
+
+```typescript
+import type { CloudflareBkndConfig } from "bknd/adapter/cloudflare";
+
+export default {
+  app: (env) => ({
+    connection: {
+      authToken: env.AUTH_TOKEN,
+    },
+  }),
+  config: {
+    auth: {
+      enabled: true,
+      jwt: {
+        secret: (env) => env.JWT_SECRET,
+      },
+    },
+  },
+} as const satisfies CloudflareBkndConfig;
+```
+
+## Advanced Configuration
+
+### Custom Domain
+
+Add a custom domain in your `wrangler.json`:
+
+```json
+{
+  "routes": [
+    {
+      "pattern": "api.yourdomain.com/*",
+      "zone_name": "yourdomain.com"
+    }
+  ]
+}
+```
+
+Or configure via the Cloudflare dashboard under Workers > Triggers > Custom Domains.
+
+### Cron Triggers
+
+Schedule tasks with cron triggers:
+
+```json
+{
+  "triggers": {
+    "crons": ["0 0 * * *"]
+  }
+}
+```
+
+### Durable Objects
+
+For real-time features and WebSocket support, configure Durable Objects in `wrangler.json`.
+
+## Vite Integration
+
+For frontend frameworks using Vite, Bknd provides development plugins:
+
+```typescript
+// vite.config.ts
+import { defineConfig } from "vite";
+import { devFsVitePlugin } from "bknd/adapter/cloudflare";
+
+export default defineConfig({
+  plugins: [
+    devFsVitePlugin(),
+    // ... other plugins
+  ],
+});
+```
+
+See the [Cloudflare Vite examples](https://github.com/bknd/bknd/tree/main/examples/cloudflare-vite-hybrid) for full implementations.
+
+## Database Migrations
+
+D1 databases can be managed via Wrangler:
+
+```bash
+# Execute SQL
+wrangler d1 execute my-bknd-db --file=./schema.sql
+
+# Query database
+wrangler d1 execute my-bknd-db --command="SELECT * FROM users"
+```
+
+Bknd handles schema migrations automatically based on your configuration.
+
+## Monitoring and Logs
+
+View logs and analytics:
+
+```bash
+# Tail logs
+wrangler tail
+
+# View in dashboard
+# Navigate to Workers & Pages > Your Worker > Logs
+```
+
+Enable observability in `wrangler.json` for enhanced monitoring:
+
+```json
+{
+  "observability": {
+    "enabled": true
+  }
+}
+```
+
+## Production Checklist
+
+- [ ] Replace default JWT secret with secure value
+- [ ] Configure custom domain
+- [ ] Set up environment variables for secrets
+- [ ] Enable observability and monitoring
+- [ ] Configure R2 bucket for media uploads
+- [ ] Set appropriate CORS headers if needed
+- [ ] Test authentication flows
+- [ ] Review rate limiting settings
+
+## Limits and Pricing
+
+**Cloudflare Workers Free Tier:**
+- 100,000 requests/day
+- 10ms CPU time per request
+
+**Cloudflare Workers Paid ($5/month):**
+- 10 million requests/month (included)
+- 50ms CPU time per request
+- $0.50 per additional million requests
+
+**D1 Free Tier:**
+- 5 GB storage
+- 5 million rows read/day
+
+**R2 Free Tier:**
+- 10 GB storage/month
+- No egress fees
+
+Refer to [Cloudflare pricing](https://www.cloudflare.com/plans/) for current rates.
+
+## Example Projects
+
+- [Cloudflare Worker](https://github.com/bknd/bknd/tree/main/examples/cloudflare-worker)
+- [Cloudflare + Vite (Hybrid)](https://github.com/bknd/bknd/tree/main/examples/cloudflare-vite-hybrid)
+- [Cloudflare + Vite (Code)](https://github.com/bknd/bknd/tree/main/examples/cloudflare-vite-code)
+
+## Next Steps
+
+- Learn about [authentication](/auth/overview) setup
+- Configure [media storage](/media/overview) with R2
+- Explore [database options](/data/databases)

@@ -1,0 +1,415 @@
+---
+title: "SchemaManager"
+description: "API reference for the SchemaManager class - database schema introspection and synchronization"
+---
+
+## Overview
+
+The `SchemaManager` handles database schema operations including introspection, diff generation, and synchronization. It compares your entity definitions with the actual database schema and can automatically apply migrations.
+
+## Constructor
+
+```typescript
+new SchemaManager(em: EntityManager)
+```
+
+<ParamField path="em" type="EntityManager" required>
+  The EntityManager instance
+</ParamField>
+
+**Example:**
+
+```typescript
+const schemaManager = ctx.data.schema();
+// or
+const schemaManager = new SchemaManager(ctx.data);
+```
+
+## Methods
+
+### introspect
+
+Introspect the current database schema.
+
+```typescript
+async introspect(): Promise<IntrospectedTable[]>
+```
+
+<ResponseField name="return" type="IntrospectedTable[]">
+  Array of table metadata from the database:
+  - `name: string` - Table name
+  - `isView: boolean` - Whether it's a view
+  - `columns: ColumnMetadata[]` - Column definitions
+  - `indices: IndexMetadata[]` - Index definitions
+</ResponseField>
+
+**Example:**
+
+```typescript
+const tables = await ctx.data.schema().introspect();
+
+tables.forEach((table) => {
+  console.log(`Table: ${table.name}`);
+  console.log(`Columns: ${table.columns.map((c) => c.name).join(", ")}`);
+  console.log(`Indices: ${table.indices.map((i) => i.name).join(", ")}`);
+});
+```
+
+**Column Metadata:**
+
+```typescript
+type ColumnMetadata = {
+  name: string;
+  dataType: string;
+  isNullable: boolean;
+  isAutoIncrementing: boolean;
+  hasDefaultValue: boolean;
+  comment?: string;
+};
+```
+
+**Index Metadata:**
+
+```typescript
+type IndexMetadata = {
+  name: string;
+  table: string;
+  isUnique: boolean;
+  columns: Array<{ name: string; order: number }>;
+};
+```
+
+### getDiff
+
+Compare entity definitions with the database schema and return differences.
+
+```typescript
+async getDiff(): Promise<SchemaDiffTable[]>
+```
+
+<ResponseField name="return" type="SchemaDiffTable[]">
+  Array of schema differences:
+  - `name: string` - Table name
+  - `isNew: boolean` - True if table doesn't exist in database
+  - `isDrop?: boolean` - True if table exists but entity doesn't
+  - `columns: object` - Column changes
+    - `add: string[]` - Columns to add
+    - `drop: string[]` - Columns to drop
+    - `change: string[]` - Columns to modify (currently not implemented)
+  - `indices: object` - Index changes
+    - `add: string[]` - Indices to add
+    - `drop: string[]` - Indices to drop
+</ResponseField>
+
+**Example:**
+
+```typescript
+const diff = await ctx.data.schema().getDiff();
+
+diff.forEach((table) => {
+  console.log(`\nTable: ${table.name}`);
+  
+  if (table.isNew) {
+    console.log("  → New table to create");
+  } else if (table.isDrop) {
+    console.log("  → Table to drop");
+  }
+  
+  if (table.columns.add.length > 0) {
+    console.log("  Add columns:", table.columns.add.join(", "));
+  }
+  
+  if (table.columns.drop.length > 0) {
+    console.log("  Drop columns:", table.columns.drop.join(", "));
+  }
+  
+  if (table.indices.add.length > 0) {
+    console.log("  Add indices:", table.indices.add.join(", "));
+  }
+  
+  if (table.indices.drop.length > 0) {
+    console.log("  Drop indices:", table.indices.drop.join(", "));
+  }
+});
+```
+
+### sync
+
+Synchronize the database schema with entity definitions.
+
+```typescript
+async sync(config?: {
+  force?: boolean;
+  drop?: boolean;
+}): Promise<Array<{ sql: string; parameters: readonly unknown[] }>>
+```
+
+<ParamField path="config.force" type="boolean" default="false">
+  Currently unused (reserved for future use)
+</ParamField>
+
+<ParamField path="config.drop" type="boolean" default="false">
+  If true, drop tables/columns/indices that don't exist in entity definitions. If false, only additions are performed.
+</ParamField>
+
+<ResponseField name="return" type="CompiledQuery[]">
+  Array of executed SQL statements with parameters
+</ResponseField>
+
+**Example:**
+
+```typescript
+// Safe sync - only add new tables/columns/indices
+const statements = await ctx.data.schema().sync();
+
+console.log(`Executed ${statements.length} statements`);
+statements.forEach((stmt) => {
+  console.log(stmt.sql);
+});
+
+// Full sync - add and drop
+const fullSync = await ctx.data.schema().sync({ drop: true });
+```
+
+**Warning:** Using `drop: true` will delete tables, columns, and indices that don't exist in your entity definitions. This can result in data loss.
+
+### getIntrospectionFromEntity
+
+Generate introspection metadata from an entity definition.
+
+```typescript
+getIntrospectionFromEntity(entity: Entity): IntrospectedTable
+```
+
+<ParamField path="entity" type="Entity" required>
+  The entity to generate metadata for
+</ParamField>
+
+<ResponseField name="return" type="IntrospectedTable">
+  Table metadata representing what the entity would look like in the database
+</ResponseField>
+
+**Example:**
+
+```typescript
+const entity = ctx.data.entity("users");
+const metadata = ctx.data.schema().getIntrospectionFromEntity(entity);
+
+console.log(metadata.name); // "users"
+console.log(metadata.columns); // Column definitions
+console.log(metadata.indices); // Index definitions
+```
+
+## Static Properties
+
+### EXCLUDE_TABLES
+
+Tables to exclude from introspection.
+
+```typescript
+static EXCLUDE_TABLES: string[] = [
+  "libsql_wasm_func_table",
+  "sqlite_sequence",
+  "_cf_KV",
+]
+```
+
+These are system tables that should not be included in schema operations.
+
+## Common Patterns
+
+### Check if Sync is Needed
+
+```typescript
+const diff = await ctx.data.schema().getDiff();
+
+if (diff.length === 0) {
+  console.log("Schema is up to date");
+} else {
+  console.log(`Found ${diff.length} schema differences`);
+  // Optionally sync
+  await ctx.data.schema().sync();
+}
+```
+
+### Preview Sync Changes
+
+```typescript
+const diff = await ctx.data.schema().getDiff();
+
+if (diff.length > 0) {
+  console.log("\nSchema changes to apply:");
+  
+  diff.forEach((table) => {
+    if (table.isNew) {
+      console.log(`\n[CREATE] Table: ${table.name}`);
+      console.log(`  Columns: ${table.columns.add.join(", ")}`);
+    } else {
+      console.log(`\n[ALTER] Table: ${table.name}`);
+      if (table.columns.add.length > 0) {
+        console.log(`  + Columns: ${table.columns.add.join(", ")}`);
+      }
+      if (table.indices.add.length > 0) {
+        console.log(`  + Indices: ${table.indices.add.join(", ")}`);
+      }
+    }
+  });
+  
+  // Ask for confirmation
+  const confirmed = await askUser("Apply these changes?");
+  if (confirmed) {
+    await ctx.data.schema().sync();
+  }
+}
+```
+
+### Development vs Production Sync
+
+```typescript
+const isDevelopment = process.env.NODE_ENV === "development";
+
+if (isDevelopment) {
+  // In development, allow drops
+  await ctx.data.schema().sync({ drop: true });
+} else {
+  // In production, only add (never drop)
+  await ctx.data.schema().sync({ drop: false });
+}
+```
+
+### Auto-Sync on Startup
+
+```typescript
+import { Bknd } from "bknd";
+
+const bknd = new Bknd({
+  // ... config
+});
+
+// Auto-sync schema when server starts
+bknd.server.on("start", async () => {
+  const diff = await bknd.data.schema().getDiff();
+  
+  if (diff.length > 0) {
+    console.log("Syncing database schema...");
+    await bknd.data.schema().sync();
+    console.log("Schema synchronized");
+  }
+});
+```
+
+### Introspect Specific Tables
+
+```typescript
+const allTables = await ctx.data.schema().introspect();
+
+// Filter to specific tables
+const userTables = allTables.filter((table) => 
+  ["users", "posts", "comments"].includes(table.name)
+);
+
+userTables.forEach((table) => {
+  console.log(`Table: ${table.name}`);
+  console.log(`Columns: ${table.columns.length}`);
+  console.log(`Indices: ${table.indices.length}`);
+});
+```
+
+## Type Definitions
+
+### SchemaDiffTable
+
+```typescript
+type SchemaDiffTable = {
+  name: string;
+  isNew: boolean;
+  isDrop?: boolean;
+  columns: {
+    add: string[];
+    drop: string[];
+    change: string[];
+  };
+  indices: {
+    add: string[];
+    drop: string[];
+  };
+};
+```
+
+### IntrospectedTable
+
+```typescript
+type IntrospectedTable = TableMetadata & {
+  indices: IndexMetadata[];
+};
+
+type TableMetadata = {
+  name: string;
+  isView: boolean;
+  columns: ColumnMetadata[];
+};
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Always preview changes before syncing">
+    Use `getDiff()` to see what will change before running `sync()`:
+    
+    ```typescript
+    const diff = await ctx.data.schema().getDiff();
+    console.log("Changes:", diff);
+    
+    if (userConfirms) {
+      await ctx.data.schema().sync();
+    }
+    ```
+  </Accordion>
+  
+  <Accordion title="Be careful with drop: true">
+    Never use `drop: true` in production without backups:
+    
+    ```typescript
+    // ❌ Dangerous in production
+    await ctx.data.schema().sync({ drop: true });
+    
+    // ✅ Safe - only additions
+    await ctx.data.schema().sync({ drop: false });
+    ```
+  </Accordion>
+  
+  <Accordion title="Use in migrations">
+    Create migration scripts using SchemaManager:
+    
+    ```typescript
+    // migrate.ts
+    const diff = await ctx.data.schema().getDiff();
+    
+    if (diff.length === 0) {
+      console.log("No changes needed");
+      process.exit(0);
+    }
+    
+    const statements = await ctx.data.schema().sync();
+    console.log(`Applied ${statements.length} changes`);
+    ```
+  </Accordion>
+  
+  <Accordion title="Exclude internal tables">
+    System tables are automatically excluded via `EXCLUDE_TABLES`, but you can customize this:
+    
+    ```typescript
+    const tables = await ctx.data.schema().introspect();
+    const userTables = tables.filter((t) => 
+      !t.name.startsWith("bknd_") && 
+      !t.name.startsWith("_")
+    );
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## See Also
+
+- [EntityManager](/api/data/entity-manager) - Entity management
+- [Connections](/api/data/connections) - Database connections
+- [Migrations Guide](/data/migrations) - Schema migration patterns

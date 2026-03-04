@@ -1,0 +1,242 @@
+---
+title: React Router Integration
+description: Integrate Bknd with React Router v7 applications
+---
+
+Bknd provides native integration with React Router (formerly Remix), supporting both API routes and loaders.
+
+## Installation
+
+Install the required dependencies:
+
+```bash
+npm install bknd
+```
+
+## Configuration
+
+Create a `bknd.config.ts` file in your project root:
+
+```typescript bknd.config.ts
+import { registerLocalMediaAdapter } from "bknd/adapter/node";
+import type { ReactRouterBkndConfig } from "bknd/adapter/react-router";
+import { boolean, em, entity, text } from "bknd";
+import { secureRandomString } from "bknd/utils";
+
+// Register the local media adapter
+const local = registerLocalMediaAdapter();
+
+const schema = em({
+  todos: entity("todos", {
+    title: text(),
+    done: boolean(),
+  }),
+});
+
+// Register your schema for type completion
+type Database = (typeof schema)["DB"];
+declare module "bknd" {
+  interface DB extends Database {}
+}
+
+export default {
+  app: (env) => ({
+    connection: {
+      url: env?.DB_URL ?? "file:data.db",
+    },
+  }),
+  config: {
+    data: schema.toJSON(),
+    auth: {
+      enabled: true,
+      jwt: {
+        issuer: "bknd-remix-example",
+        secret: secureRandomString(64),
+      },
+    },
+    media: {
+      enabled: true,
+      adapter: local({
+        path: "./public/uploads",
+      }),
+    },
+  },
+  options: {
+    seed: async (ctx) => {
+      // Create some entries
+      await ctx.em.mutator("todos").insertMany([
+        { title: "Learn bknd", done: true },
+        { title: "Build something cool", done: false },
+      ]);
+
+      // Create a user
+      await ctx.app.module.auth.createUser({
+        email: "test@bknd.io",
+        password: "12345678",
+      });
+    },
+  },
+} as const satisfies ReactRouterBkndConfig<{ DB_URL?: string }>;
+```
+
+## Setting Up the API Routes
+
+### 1. Create a helper module
+
+Create `app/bknd.ts` to initialize the Bknd app:
+
+```typescript app/bknd.ts
+import { getApp as getBkndApp } from "bknd/adapter/react-router";
+import config from "../bknd.config";
+
+export async function getApp() {
+  return await getBkndApp(config, process.env as any);
+}
+
+export async function getApi(args?: { request: Request }, opts?: { verify?: boolean }) {
+  const app = await getApp();
+  if (opts?.verify) {
+    const api = app.getApi({ headers: args?.request.headers });
+    await api.verifyAuth();
+    return api;
+  }
+
+  return app.getApi();
+}
+```
+
+### 2. Create the API route handler
+
+Create `app/routes/api.$.ts`:
+
+```typescript app/routes/api.$.ts
+import { getApp } from "~/bknd";
+
+const handler = async (args: { request: Request }) => {
+  const app = await getApp();
+  return app.fetch(args.request);
+};
+
+export const loader = handler;
+export const action = handler;
+```
+
+<Note>
+  The `$.ts` catch-all route captures all API requests under `/api/*`.
+</Note>
+
+## Admin UI Integration
+
+Create an admin route at `app/routes/admin.$.tsx`:
+
+```typescript app/routes/admin.$.tsx
+import { lazy, Suspense, useSyncExternalStore } from "react";
+import { type LoaderFunctionArgs, useLoaderData } from "react-router";
+import { getApi } from "~/bknd";
+
+const Admin = lazy(() => import("bknd/ui").then((mod) => ({ default: mod.Admin })));
+import "bknd/dist/styles.css";
+
+export const loader = async (args: LoaderFunctionArgs) => {
+  const api = await getApi(args, { verify: true });
+  return {
+    user: api.getUser(),
+  };
+};
+
+export default function AdminPage() {
+  const { user } = useLoaderData<typeof loader>();
+  
+  // Hydration check for SSR
+  const hydrated = useSyncExternalStore(
+    () => {},
+    () => true,
+    () => false,
+  );
+  if (!hydrated) return null;
+
+  return (
+    <Suspense>
+      <Admin 
+        withProvider={{ user }} 
+        config={{ basepath: "/admin", logo_return_path: "/../" }} 
+      />
+    </Suspense>
+  );
+}
+```
+
+## Using Bknd in Loaders
+
+Access Bknd data in route loaders:
+
+```typescript app/routes/_index.tsx
+import { useLoaderData } from "react-router";
+import { getApi } from "~/bknd";
+
+export const loader = async () => {
+  const api = await getApi();
+  const todos = await api.data.entity("todos").findMany();
+  return { todos };
+};
+
+export default function Index() {
+  const { todos } = useLoaderData<typeof loader>();
+  
+  return (
+    <div>
+      {todos.map((todo) => (
+        <div key={todo.id}>
+          {todo.title} - {todo.done ? "✓" : "○"}
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+## Using Bknd in Actions
+
+Handle form submissions with Bknd:
+
+```typescript app/routes/todos.new.tsx
+import { redirect, type ActionFunctionArgs } from "react-router";
+import { getApi } from "~/bknd";
+
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const api = await getApi({ request }, { verify: true });
+  const formData = await request.formData();
+  
+  await api.data.entity("todos").create({
+    title: formData.get("title") as string,
+    done: false,
+  });
+  
+  return redirect("/todos");
+};
+
+export default function NewTodo() {
+  return (
+    <form method="post">
+      <input name="title" required />
+      <button type="submit">Create</button>
+    </form>
+  );
+}
+```
+
+## Example Project
+
+Check out the complete example in the repository:
+- [React Router Example](https://github.com/bknd/bknd/tree/main/examples/react-router)
+
+## Deployment
+
+The example includes a Dockerfile for containerized deployment. See the example's README for deployment instructions.
+
+## Related Resources
+
+- [Configuration](/api/config)
+- [Authentication](/auth)
+- [Data API](/data)
+- [Admin UI](/ui/overview)

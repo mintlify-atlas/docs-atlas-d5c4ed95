@@ -1,0 +1,408 @@
+---
+title: "Entities"
+description: "Define and manage your data schema with type-safe entities"
+---
+
+## What are Entities?
+
+Entities represent tables in your database. They define the structure of your data, including fields, validation rules, and default values. Each entity is fully type-safe and provides automatic TypeScript inference.
+
+## Defining Entities
+
+Use the `entity()` function to create an entity:
+
+```typescript
+import { entity, text, number, boolean, date } from "bknd/data";
+
+const users = entity("users", {
+  name: text().required(),
+  email: text().required(),
+  age: number(),
+  bio: text(),
+  verified: boolean(),
+  createdAt: datetime(),
+});
+```
+
+### Entity Function Signature
+
+```typescript
+entity(
+  name: string,
+  fields: Record<string, Field>,
+  config?: EntityConfig,
+  type?: "regular" | "system" | "generated"
+): Entity
+```
+
+## Field Types
+
+Bknd provides built-in field types for common data:
+
+### Text Fields
+
+```typescript
+import { text } from "bknd/data";
+
+const users = entity("users", {
+  name: text().required(),
+  email: text({ validate: "email" }).required(),
+  slug: text({ validate: "slug" }),
+  bio: text({ maxLength: 500 }),
+});
+```
+
+**Options:**
+- `maxLength` - Maximum string length
+- `minLength` - Minimum string length
+- `validate` - Built-in validation ("email", "url", "slug")
+- `default` - Default value
+
+### Number Fields
+
+```typescript
+import { number } from "bknd/data";
+
+const products = entity("products", {
+  price: number().required(),
+  quantity: number({ min: 0, max: 1000 }),
+  rating: number({ min: 0, max: 5 }),
+  discount: number({ default: 0 }),
+});
+```
+
+**Options:**
+- `min` - Minimum value
+- `max` - Maximum value
+- `default` - Default value
+
+### Boolean Fields
+
+```typescript
+import { boolean } from "bknd/data";
+
+const posts = entity("posts", {
+  published: boolean({ default: false }),
+  featured: boolean(),
+  archived: boolean(),
+});
+```
+
+### Date Fields
+
+```typescript
+import { date, datetime, week } from "bknd/data";
+
+const events = entity("events", {
+  eventDate: date().required(),
+  createdAt: datetime(),
+  weekNumber: week(),
+});
+```
+
+**Types:**
+- `date()` - Date only (YYYY-MM-DD)
+- `datetime()` - Date and time with timezone
+- `week()` - Week number
+
+### Enum Fields
+
+```typescript
+import { enumm } from "bknd/data";
+
+const tasks = entity("tasks", {
+  status: enumm({
+    enum: ["pending", "in_progress", "completed"],
+  }).required(),
+  priority: enumm({
+    enum: [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" },
+    ],
+  }),
+});
+```
+
+### JSON Fields
+
+```typescript
+import { json, jsonSchema } from "bknd/data";
+
+const settings = entity("settings", {
+  preferences: json<{ theme: string; language: string }>(),
+  metadata: json(),
+  config: jsonSchema<ConfigType>({
+    schema: myJsonSchema,
+  }),
+});
+```
+
+### Media Fields
+
+```typescript
+import { media, medium } from "bknd/data";
+
+const posts = entity("posts", {
+  images: media({ maxItems: 5 }),
+  thumbnail: medium(), // Single media item
+});
+```
+
+## Required Fields
+
+Mark fields as required using the `.required()` method:
+
+```typescript
+const users = entity("users", {
+  name: text().required(),
+  email: text().required(),
+  bio: text(), // Optional
+});
+```
+
+Required fields must be provided when creating records:
+
+```typescript
+// ✅ Valid - all required fields provided
+await ctx.data.mutator("users").insertOne({
+  name: "John Doe",
+  email: "john@example.com",
+});
+
+// ❌ Error - missing required field "email"
+await ctx.data.mutator("users").insertOne({
+  name: "John Doe",
+});
+```
+
+## Entity Configuration
+
+Customize entity behavior with configuration:
+
+```typescript
+const products = entity(
+  "products",
+  {
+    name: text().required(),
+    price: number().required(),
+    createdAt: datetime(),
+  },
+  {
+    name: "Products",
+    name_singular: "Product",
+    description: "Product catalog",
+    sort_field: "name",
+    sort_dir: "asc",
+    primary_format: "integer",
+  }
+);
+```
+
+**Configuration Options:**
+
+- `name` - Display name (plural)
+- `name_singular` - Display name (singular)
+- `description` - Entity description
+- `sort_field` - Default sort field (default: `"id"`)
+- `sort_dir` - Default sort direction (`"asc"` or `"desc"`)
+- `primary_format` - Primary key format (default: `"integer"`)
+
+## System Entities
+
+System entities are created by modules like auth:
+
+```typescript
+import { systemEntity } from "bknd/data";
+
+const users = systemEntity(
+  "users",
+  {
+    username: text(),
+    // Auth module adds email, password, etc.
+  }
+);
+```
+
+System entities:
+- Cannot be deleted via the API
+- Are managed by their parent module
+- Can be extended with additional fields
+
+## Working with Entities
+
+### Get Entity Fields
+
+```typescript
+const entity = ctx.data.entity("users");
+
+// Get all fields
+const fields = entity.getFields();
+
+// Get a specific field
+const nameField = entity.getField("name");
+
+// Get fillable fields (for create/update)
+const fillableFields = entity.getFillableFields("create");
+
+// Get required fields
+const requiredFields = entity.getRequiredFields();
+```
+
+### Validate Data
+
+```typescript
+const entity = ctx.data.entity("users");
+
+// Check if data is valid
+const isValid = entity.isValidData(
+  { name: "John", email: "john@example.com" },
+  "create"
+);
+
+// With error explanation
+try {
+  entity.isValidData(
+    { name: "John" }, // Missing required email
+    "create",
+    { explain: true }
+  );
+} catch (error) {
+  console.error(error.message);
+}
+```
+
+## Entity Manager
+
+The `em()` function creates an entity manager with all your entities:
+
+```typescript
+import { em, entity, text, number } from "bknd/data";
+
+const users = entity("users", {
+  name: text().required(),
+});
+
+const posts = entity("posts", {
+  title: text().required(),
+});
+
+const { DB, entities, proto } = em({ users, posts });
+
+export type { DB };
+export { entities, proto };
+```
+
+**Returns:**
+
+- `DB` - TypeScript type for all entities
+- `entities` - Object containing all entity definitions
+- `proto` - EntityManager prototype (for testing)
+- `toJSON()` - Serialize to JSON configuration
+
+## Type Inference
+
+Bknd automatically infers TypeScript types from your entities:
+
+```typescript
+import type { DB } from "./data";
+
+// Inferred type for a user record
+type User = DB["users"];
+// {
+//   id: number;
+//   name: string;
+//   email: string;
+//   age?: number;
+//   bio?: string;
+//   verified?: boolean;
+//   createdAt?: Date;
+// }
+
+// For inserts (no id)
+type InsertUser = Omit<User, "id">;
+```
+
+You can also use the `InferEntityFields` type:
+
+```typescript
+import type { InferEntityFields } from "bknd/data";
+
+type UserFields = InferEntityFields<typeof users>;
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Use descriptive field names">
+    Choose clear, self-documenting field names:
+    
+    ```typescript
+    // ✅ Good
+    const users = entity("users", {
+      firstName: text(),
+      lastName: text(),
+      emailAddress: text(),
+    });
+    
+    // ❌ Avoid
+    const users = entity("users", {
+      fn: text(),
+      ln: text(),
+      ea: text(),
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Set sensible defaults">
+    Provide defaults for common values:
+    
+    ```typescript
+    const posts = entity("posts", {
+      published: boolean({ default: false }),
+      viewCount: number({ default: 0 }),
+      createdAt: datetime(),
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Mark required fields">
+    Always mark essential fields as required:
+    
+    ```typescript
+    const products = entity("products", {
+      name: text().required(),
+      price: number().required(),
+      description: text(), // Optional
+    });
+    ```
+  </Accordion>
+  
+  <Accordion title="Use enums for fixed values">
+    When a field has a fixed set of values, use enums:
+    
+    ```typescript
+    const orders = entity("orders", {
+      status: enumm({
+        enum: ["pending", "processing", "shipped", "delivered"],
+      }).required(),
+    });
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Query Entities" icon="magnifying-glass" href="/data/queries">
+    Learn how to query and filter your data.
+  </Card>
+  
+  <Card title="Create Relations" icon="link" href="/data/relations">
+    Connect entities with relations.
+  </Card>
+  
+  <Card title="Migrations" icon="arrows-rotate" href="/data/migrations">
+    Manage database schema changes.
+  </Card>
+</CardGroup>

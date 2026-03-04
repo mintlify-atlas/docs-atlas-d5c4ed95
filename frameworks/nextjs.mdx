@@ -1,0 +1,236 @@
+---
+title: Next.js Integration
+description: Integrate Bknd with Next.js applications using the App Router
+---
+
+Bknd provides seamless integration with Next.js, supporting both API routes and server components.
+
+## Installation
+
+Install the required dependencies:
+
+```bash
+npm install bknd
+```
+
+## Configuration
+
+Create a `bknd.config.ts` file in your project root:
+
+```typescript bknd.config.ts
+import type { NextjsBkndConfig } from "bknd/adapter/nextjs";
+import { boolean, em, entity, text } from "bknd";
+import { registerLocalMediaAdapter } from "bknd/adapter/node";
+import { secureRandomString } from "bknd/utils";
+
+// Register the local media adapter for file storage
+const local = registerLocalMediaAdapter();
+
+const schema = em({
+  todos: entity("todos", {
+    title: text(),
+    done: boolean(),
+  }),
+});
+
+// Register your schema for type completion
+type Database = (typeof schema)["DB"];
+declare module "bknd" {
+  interface DB extends Database {}
+}
+
+export default {
+  app: (env) => ({
+    connection: {
+      url: env.DB_URL ?? "file:data.db",
+    },
+  }),
+  config: {
+    data: schema.toJSON(),
+    auth: {
+      enabled: true,
+      jwt: {
+        issuer: "bknd-nextjs-example",
+        secret: secureRandomString(64),
+      },
+      cookie: {
+        pathSuccess: "/ssr",
+        pathLoggedOut: "/ssr",
+      },
+    },
+    media: {
+      enabled: true,
+      adapter: local({
+        path: "./public/uploads",
+      }),
+    },
+  },
+  options: {
+    seed: async (ctx) => {
+      // Create initial data
+      await ctx.em.mutator("todos").insertMany([
+        { title: "Learn bknd", done: true },
+        { title: "Build something cool", done: false },
+      ]);
+
+      // Create a user
+      await ctx.app.module.auth.createUser({
+        email: "test@bknd.io",
+        password: "12345678",
+      });
+    },
+  },
+} as const satisfies NextjsBkndConfig;
+```
+
+## Setting Up the API Routes
+
+### 1. Create a helper module
+
+Create `src/bknd.ts` to initialize the Bknd app:
+
+```typescript src/bknd.ts
+import { getApp as getBkndApp } from "bknd/adapter/nextjs";
+import { headers } from "next/headers";
+import config from "../bknd.config";
+
+export { config };
+
+export async function getApp() {
+  return await getBkndApp(config, process.env);
+}
+
+export async function getApi(opts?: { verify?: boolean }) {
+  const app = await getApp();
+  if (opts?.verify) {
+    const api = app.getApi({ headers: await headers() });
+    await api.verifyAuth();
+    return api;
+  }
+
+  return app.getApi();
+}
+```
+
+### 2. Create the API route handler
+
+Create `src/app/api/[[...bknd]]/route.ts`:
+
+```typescript src/app/api/[[...bknd]]/route.ts
+import { config } from "@/bknd";
+import { serve } from "bknd/adapter/nextjs";
+
+const handler = serve({
+  ...config,
+  cleanRequest: {
+    searchParams: ["bknd"],
+  },
+});
+
+export const GET = handler;
+export const POST = handler;
+export const PUT = handler;
+export const PATCH = handler;
+export const DELETE = handler;
+```
+
+<Note>
+  The `cleanRequest` option removes specific query parameters before processing requests, useful for Next.js-specific parameters.
+</Note>
+
+## Admin UI Integration
+
+Create an admin page at `src/app/admin/[[...admin]]/page.tsx`:
+
+```typescript src/app/admin/[[...admin]]/page.tsx
+import { AdminComponent } from "./Admin";
+import { getApi } from "@/bknd";
+import "bknd/dist/styles.css";
+
+export default async function AdminPage() {
+  const api = await getApi({ verify: true });
+
+  return (
+    <AdminComponent
+      withProvider={{ user: api.getUser() }}
+      config={{
+        basepath: "/admin",
+        logo_return_path: "/../",
+        theme: "system",
+      }}
+    />
+  );
+}
+```
+
+Create the client component `src/app/admin/[[...admin]]/Admin.tsx`:
+
+```typescript src/app/admin/[[...admin]]/Admin.tsx
+"use client";
+import { Admin } from "bknd/ui";
+
+export function AdminComponent(props: any) {
+  return <Admin {...props} />;
+}
+```
+
+## Using Bknd in Server Components
+
+You can use the Bknd API in server components:
+
+```typescript
+import { getApi } from "@/bknd";
+
+export default async function TodosPage() {
+  const api = await getApi();
+  const todos = await api.data.entity("todos").findMany();
+
+  return (
+    <div>
+      {todos.map((todo) => (
+        <div key={todo.id}>
+          {todo.title} - {todo.done ? "✓" : "○"}
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+## Edge Runtime
+
+Bknd supports Next.js Edge Runtime. To use it, add the runtime export:
+
+```typescript src/app/api/[[...bknd]]/route.ts
+export const runtime = "edge";
+```
+
+<Warning>
+  The local media adapter doesn't work with Edge Runtime. Use a cloud storage adapter instead.
+</Warning>
+
+## Example Project
+
+Check out the complete example in the repository:
+- [Next.js Example](https://github.com/bknd/bknd/tree/main/examples/nextjs)
+
+## TypeScript Configuration
+
+Ensure your `tsconfig.json` includes:
+
+```json
+{
+  "compilerOptions": {
+    "moduleResolution": "bundler",
+    "module": "ESNext",
+    "target": "ES2022"
+  }
+}
+```
+
+## Related Resources
+
+- [Configuration](/api/config)
+- [Authentication](/auth)
+- [Media Storage](/media)
+- [Admin UI](/ui/overview)

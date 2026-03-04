@@ -1,0 +1,486 @@
+---
+title: Data Client API
+description: Direct API client for CRUD operations and data manipulation
+---
+
+The Data Client provides imperative methods for working with your Bknd backend. It's accessible through the `Api` class or via the `useApi()` hook.
+
+## Accessing the API
+
+### Using the Hook
+
+```tsx
+import { useApi } from 'bknd/client';
+
+function MyComponent() {
+  const api = useApi();
+  
+  const handleCreate = async () => {
+    const result = await api.data.createOne('posts', {
+      title: 'Hello World',
+      content: 'My first post'
+    });
+    
+    if (result.ok) {
+      console.log('Created:', result.data);
+    }
+  };
+}
+```
+
+### Direct Instantiation
+
+```tsx
+import { Api } from 'bknd/client';
+
+const api = new Api({
+  host: 'https://api.example.com',
+  token: 'your-auth-token'
+});
+
+const users = await api.data.readMany('users');
+```
+
+## Api Class
+
+The main API client class.
+
+### Constructor
+
+<ParamField path="options" type="ApiOptions">
+  Configuration options for the API client
+  
+  <Expandable title="properties">
+    <ParamField path="host" type="string">
+      Base URL of your Bknd instance (e.g., 'http://localhost:3000')
+    </ParamField>
+    
+    <ParamField path="token" type="string">
+      Authentication token
+    </ParamField>
+    
+    <ParamField path="user" type="TApiUser | null">
+      User object (alternative to token)
+    </ParamField>
+    
+    <ParamField path="headers" type="Headers">
+      Custom headers to include in requests
+    </ParamField>
+    
+    <ParamField path="key" type="string" default="auth">
+      Storage key for authentication token
+    </ParamField>
+    
+    <ParamField path="storage" type="object">
+      Custom storage implementation for tokens
+      <Expandable title="properties">
+        <ParamField path="getItem" type="(key: string) => string | null | Promise<string | null>">
+          Retrieve item from storage
+        </ParamField>
+        <ParamField path="setItem" type="(key: string, value: string) => void | Promise<void>">
+          Store item
+        </ParamField>
+        <ParamField path="removeItem" type="(key: string) => void | Promise<void>">
+          Remove item from storage
+        </ParamField>
+      </Expandable>
+    </ParamField>
+    
+    <ParamField path="fetcher" type="ApiFetcher">
+      Custom fetch function
+    </ParamField>
+    
+    <ParamField path="verbose" type="boolean" default="false">
+      Enable debug logging
+    </ParamField>
+    
+    <ParamField path="credentials" type="RequestCredentials">
+      Credentials mode for requests (e.g., 'include', 'same-origin')
+    </ParamField>
+    
+    <ParamField path="onAuthStateChange" type="(state: AuthState) => void">
+      Callback when authentication state changes
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Properties
+
+<ResponseField name="data" type="DataApi">
+  Data API for CRUD operations
+</ResponseField>
+
+<ResponseField name="auth" type="AuthApi">
+  Authentication API
+</ResponseField>
+
+<ResponseField name="media" type="MediaApi">
+  Media/file upload API
+</ResponseField>
+
+<ResponseField name="system" type="SystemApi">
+  System and schema API
+</ResponseField>
+
+<ResponseField name="baseUrl" type="string">
+  The base URL of the API
+</ResponseField>
+
+### Methods
+
+<ResponseField name="getAuthState" type="() => AuthState">
+  Get current authentication state
+  
+  Returns:
+  ```typescript
+  {
+    token?: string;
+    user?: TApiUser;
+    verified: boolean;
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="isAuthenticated" type="() => boolean">
+  Check if user is authenticated
+</ResponseField>
+
+<ResponseField name="verifyAuth" type="() => Promise<void>">
+  Verify the current token with the server
+</ResponseField>
+
+<ResponseField name="getUser" type="() => TApiUser | null">
+  Get the current user object
+</ResponseField>
+
+<ResponseField name="updateToken" type="(token?: string, opts?: object) => void">
+  Update the authentication token
+</ResponseField>
+
+## DataApi
+
+The Data API provides methods for CRUD operations on entities.
+
+### Read Operations
+
+<ResponseField name="readOne" type="<E>(entity: E, id: PrimaryFieldType, query?: RepoQueryIn) => Promise<ResponseObject<Data>>">
+  Read a single record by ID
+  
+  ```tsx
+  const result = await api.data.readOne('users', 123, {
+    with: ['posts'] // Include related posts
+  });
+  
+  if (result.ok) {
+    console.log(result.data); // { id: 123, name: 'John', posts: [...] }
+  }
+  ```
+  
+  <Expandable title="parameters">
+    <ParamField path="entity" type="string" required>
+      Entity name
+    </ParamField>
+    <ParamField path="id" type="string | number" required>
+      Record ID
+    </ParamField>
+    <ParamField path="query" type="RepoQueryIn">
+      Query options (with, fields, etc.)
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="readMany" type="<E>(entity: E, query?: RepoQueryIn) => Promise<ResponseObject<Data[]>>">
+  Read multiple records
+  
+  ```tsx
+  const result = await api.data.readMany('posts', {
+    where: { published: true },
+    sort: { createdAt: 'desc' },
+    limit: 10,
+    offset: 0
+  });
+  
+  if (result.ok) {
+    console.log(result.data); // [{ id: 1, ... }, { id: 2, ... }]
+  }
+  ```
+  
+  <Expandable title="parameters">
+    <ParamField path="entity" type="string" required>
+      Entity name
+    </ParamField>
+    <ParamField path="query" type="RepoQueryIn">
+      Query options
+      <Expandable title="properties">
+        <ParamField path="where" type="object">
+          Filter conditions
+        </ParamField>
+        <ParamField path="sort" type="object">
+          Sort order (e.g., `{ createdAt: 'desc' }`)
+        </ParamField>
+        <ParamField path="limit" type="number">
+          Maximum records to return
+        </ParamField>
+        <ParamField path="offset" type="number">
+          Number of records to skip
+        </ParamField>
+        <ParamField path="with" type="string[]">
+          Relations to include
+        </ParamField>
+        <ParamField path="fields" type="string[]">
+          Fields to select
+        </ParamField>
+      </Expandable>
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="readOneBy" type="<E>(entity: E, query: RepoQueryIn) => Promise<ResponseObject<Data>>">
+  Read the first record matching a query
+  
+  ```tsx
+  const result = await api.data.readOneBy('users', {
+    where: { email: 'john@example.com' }
+  });
+  ```
+</ResponseField>
+
+<ResponseField name="readManyByReference" type="<E, R>(entity: E, id: PrimaryFieldType, reference: R, query?: RepoQueryIn) => Promise<ResponseObject<Data[]>>">
+  Read related records through a reference
+  
+  ```tsx
+  // Get all posts for user 123
+  const result = await api.data.readManyByReference('users', 123, 'posts', {
+    limit: 10
+  });
+  ```
+</ResponseField>
+
+### Create Operations
+
+<ResponseField name="createOne" type="<E>(entity: E, input: Insertable<Data>) => Promise<ResponseObject<Data>>">
+  Create a single record
+  
+  ```tsx
+  const result = await api.data.createOne('posts', {
+    title: 'New Post',
+    content: 'Content here',
+    authorId: 123
+  });
+  
+  if (result.ok) {
+    console.log('Created post:', result.data.id);
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="createMany" type="<E>(entity: E, input: Insertable<Data>[]) => Promise<ResponseObject<Data[]>>">
+  Create multiple records
+  
+  ```tsx
+  const result = await api.data.createMany('posts', [
+    { title: 'Post 1', content: '...' },
+    { title: 'Post 2', content: '...' }
+  ]);
+  ```
+</ResponseField>
+
+### Update Operations
+
+<ResponseField name="updateOne" type="<E>(entity: E, id: PrimaryFieldType, input: Updateable<Data>) => Promise<ResponseObject<Data>>">
+  Update a single record
+  
+  ```tsx
+  const result = await api.data.updateOne('posts', 123, {
+    title: 'Updated Title',
+    published: true
+  });
+  ```
+</ResponseField>
+
+<ResponseField name="updateMany" type="<E>(entity: E, where: object, update: Updateable<Data>) => Promise<ResponseObject<Data[]>>">
+  Update multiple records matching a condition
+  
+  ```tsx
+  const result = await api.data.updateMany(
+    'posts',
+    { authorId: 123 },
+    { published: true }
+  );
+  ```
+</ResponseField>
+
+### Delete Operations
+
+<ResponseField name="deleteOne" type="<E>(entity: E, id: PrimaryFieldType) => Promise<ResponseObject<Data>>">
+  Delete a single record
+  
+  ```tsx
+  const result = await api.data.deleteOne('posts', 123);
+  ```
+</ResponseField>
+
+<ResponseField name="deleteMany" type="<E>(entity: E, where: object) => Promise<ResponseObject<Data[]>>">
+  Delete multiple records
+  
+  ```tsx
+  const result = await api.data.deleteMany('posts', {
+    published: false,
+    createdAt: { $lt: '2023-01-01' }
+  });
+  ```
+</ResponseField>
+
+### Utility Operations
+
+<ResponseField name="count" type="<E>(entity: E, where?: object) => Promise<ResponseObject<{ count: number }>>">
+  Count records matching a condition
+  
+  ```tsx
+  const result = await api.data.count('posts', { published: true });
+  if (result.ok) {
+    console.log('Published posts:', result.data.count);
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="exists" type="<E>(entity: E, where?: object) => Promise<ResponseObject<{ exists: boolean }>>">
+  Check if any records match a condition
+  
+  ```tsx
+  const result = await api.data.exists('users', { email: 'test@example.com' });
+  if (result.ok && result.data.exists) {
+    console.log('Email already exists');
+  }
+  ```
+</ResponseField>
+
+## Response Object
+
+All API methods return a `ResponseObject` with the following properties:
+
+<ResponseField name="ok" type="boolean">
+  Whether the request was successful (status 200-299)
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code
+</ResponseField>
+
+<ResponseField name="data" type="T">
+  The response data (typed based on the operation)
+</ResponseField>
+
+<ResponseField name="body" type="any">
+  Raw response body
+</ResponseField>
+
+<ResponseField name="raw" type="Response">
+  Raw fetch Response object
+</ResponseField>
+
+## Examples
+
+### Complete CRUD Example
+
+```tsx
+import { useApi } from 'bknd/client';
+import { useState } from 'react';
+
+function PostManager() {
+  const api = useApi();
+  const [posts, setPosts] = useState([]);
+
+  // Create
+  const createPost = async (title: string) => {
+    const result = await api.data.createOne('posts', {
+      title,
+      content: '',
+      published: false
+    });
+    
+    if (result.ok) {
+      setPosts([...posts, result.data]);
+    }
+  };
+
+  // Read
+  const loadPosts = async () => {
+    const result = await api.data.readMany('posts', {
+      sort: { createdAt: 'desc' }
+    });
+    
+    if (result.ok) {
+      setPosts(result.data);
+    }
+  };
+
+  // Update
+  const publishPost = async (id: number) => {
+    const result = await api.data.updateOne('posts', id, {
+      published: true
+    });
+    
+    if (result.ok) {
+      setPosts(posts.map(p => p.id === id ? result.data : p));
+    }
+  };
+
+  // Delete
+  const deletePost = async (id: number) => {
+    const result = await api.data.deleteOne('posts', id);
+    
+    if (result.ok) {
+      setPosts(posts.filter(p => p.id !== id));
+    }
+  };
+
+  return (
+    <div>
+      <button onClick={loadPosts}>Load Posts</button>
+      {posts.map(post => (
+        <div key={post.id}>
+          <h3>{post.title}</h3>
+          <button onClick={() => publishPost(post.id)}>Publish</button>
+          <button onClick={() => deletePost(post.id)}>Delete</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+### With TypeScript
+
+```tsx
+import { Api, type DB } from 'bknd/client';
+
+const api = new Api({ host: 'http://localhost:3000' });
+
+// Fully typed based on your schema
+type User = DB['users'];
+type Post = DB['posts'];
+
+const user = await api.data.readOne<'users'>('users', 123);
+if (user.ok) {
+  // user.data is typed as User
+  console.log(user.data.email);
+}
+
+const posts = await api.data.readMany<'posts'>('posts');
+if (posts.ok) {
+  // posts.data is typed as Post[]
+  posts.data.forEach(post => console.log(post.title));
+}
+```
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="React Hooks" icon="react" href="/api/client/react-hooks">
+    Use React hooks for easier data management
+  </Card>
+  <Card title="Query Reference" icon="filter" href="/data/queries">
+    Learn about query options and filters
+  </Card>
+</CardGroup>

@@ -1,0 +1,667 @@
+---
+title: "Adapters"
+description: "Understanding how Bknd adapters enable cross-platform compatibility"
+---
+
+## What are Adapters?
+
+Adapters are the bridge between Bknd's runtime-agnostic core and specific JavaScript platforms or frameworks. They handle platform-specific details while exposing a consistent interface based on Web Standards.
+
+Think of adapters as translation layers that:
+
+- **Normalize platform differences**: Convert platform-specific request/response objects to Web Standards
+- **Provide platform services**: Database connections, file storage, caching specific to each environment
+- **Handle lifecycle**: Manage application startup, request handling, and shutdown
+- **Optimize performance**: Leverage platform-specific features (e.g., Cloudflare Workers KV, Bun's native SQLite)
+
+## Adapter Architecture
+
+```mermaid
+graph LR
+    A[Platform Request] --> B[Adapter]
+    B --> C[Bknd App]
+    C --> D[Standard Response]
+    D --> B
+    B --> E[Platform Response]
+    
+    B -.-> F[Platform Services]
+    F -.-> G[Database]
+    F -.-> H[Storage]
+    F -.-> I[Cache]
+```
+
+Every adapter follows the same pattern:
+
+1. **Accept platform-specific input** (request, environment, context)
+2. **Create or reuse App instance** with platform-appropriate configuration
+3. **Call `app.fetch(request)`** with a standard Request object
+4. **Return standard Response** that the platform can handle
+
+## Built-in Adapters
+
+Bknd includes adapters for the most popular platforms:
+
+### Node.js Adapter
+
+Runs Bknd on Node.js with support for local file storage and SQLite.
+
+```typescript
+import { serve } from "bknd/adapter/node";
+
+serve({
+  port: 3000,
+  connection: { url: "file:./data.db" },
+  options: {
+    plugins: [myPlugin]
+  }
+});
+```
+
+**Features:**
+- Local SQLite database
+- Local file storage
+- Development server with hot reload
+- Production-ready with clustering support
+
+**Use cases:**
+- Development and testing
+- Traditional server deployments
+- Containerized applications
+- Long-running processes
+
+Source: `app/src/adapter/node/node.adapter.ts:53`
+
+### Cloudflare Workers Adapter
+
+Optimized for Cloudflare's edge runtime with D1, R2, and KV support.
+
+```typescript
+import { serve } from "bknd/adapter/cloudflare";
+
+export default serve({
+  bindings: (env) => ({
+    db: env.DB,        // D1 Database
+    kv: env.KV,        // KV namespace
+  }),
+  registerMedia: (env) => {
+    // Configure R2 storage
+    return {
+      driver: "r2",
+      bucket: env.BUCKET
+    };
+  }
+});
+```
+
+**Features:**
+- D1 database integration
+- R2 object storage
+- KV for caching
+- Durable Objects support
+- Edge execution
+
+**Use cases:**
+- Global edge deployments
+- Low-latency applications
+- Serverless APIs
+- Static site backends
+
+Source: `app/src/adapter/cloudflare/cloudflare-workers.adapter.ts:59`
+
+### Bun Adapter
+
+Leverages Bun's native APIs for maximum performance.
+
+```typescript
+import { serve } from "bknd/adapter/bun";
+
+serve({
+  port: 3000,
+  connection: { url: "file:./data.db" }
+});
+```
+
+**Features:**
+- Bun's native SQLite (fastest SQLite implementation)
+- Fast startup and execution
+- Built-in TypeScript support
+- Hot reload in development
+
+**Use cases:**
+- High-performance applications
+- Development with fast iteration
+- TypeScript-first projects
+- Resource-constrained environments
+
+Source: `app/src/adapter/bun/bun.adapter.ts`
+
+### AWS Lambda Adapter
+
+Deploys Bknd as AWS Lambda functions.
+
+```typescript
+import { createHandler } from "bknd/adapter/aws";
+
+export const handler = createHandler({
+  connection: { url: process.env.DATABASE_URL },
+  options: {
+    plugins: [myPlugin]
+  }
+});
+```
+
+**Features:**
+- Lambda event handling
+- API Gateway integration
+- Cold start optimization
+- Environment variable support
+
+**Use cases:**
+- AWS-native deployments
+- Serverless architectures
+- Event-driven applications
+- Pay-per-use pricing
+
+Source: `app/src/adapter/aws/aws-lambda.adapter.ts`
+
+### Framework Adapters
+
+Bknd also provides adapters for popular web frameworks:
+
+#### Next.js
+
+```typescript
+// app/api/[...bknd]/route.ts
+import { createHandler } from "bknd/adapter/nextjs";
+
+const handler = createHandler({
+  connection: { url: "file:./data.db" }
+});
+
+export { handler as GET, handler as POST, handler as PATCH, handler as DELETE };
+```
+
+#### SvelteKit
+
+```typescript
+// src/routes/api/[...bknd]/+server.ts
+import { createHandler } from "bknd/adapter/sveltekit";
+
+export const { GET, POST, PATCH, DELETE } = createHandler({
+  connection: { url: "file:./data.db" }
+});
+```
+
+#### Astro
+
+```typescript
+// src/pages/api/[...bknd].ts
+import { createHandler } from "bknd/adapter/astro";
+
+export const ALL = createHandler({
+  connection: { url: "file:./data.db" }
+});
+```
+
+#### React Router
+
+```typescript
+// app/routes/api.$.tsx
+import { createHandler } from "bknd/adapter/react-router";
+
+export const loader = createHandler({
+  connection: { url: "file:./data.db" }
+});
+
+export const action = loader;
+```
+
+Source: Framework-specific adapter files in `app/src/adapter/`
+
+## Connection Adapters
+
+In addition to runtime adapters, Bknd uses connection adapters to support different databases:
+
+### SQLite Connections
+
+Bknd supports multiple SQLite implementations:
+
+```typescript
+import { sqlite } from "bknd/adapter/sqlite";
+
+// Auto-detects runtime and uses appropriate SQLite
+const connection = sqlite({ url: "file:./data.db" });
+```
+
+**Runtime-specific implementations:**
+
+#### Node.js SQLite
+
+```typescript
+import { nodeSqlite } from "bknd/adapter/node";
+
+const connection = nodeSqlite({
+  url: "file:./data.db",
+  // Options for better-sqlite3
+});
+```
+
+Uses `better-sqlite3` for synchronous, high-performance SQLite access.
+
+#### Bun SQLite
+
+```typescript
+import { bunSqlite } from "bknd/adapter/bun";
+
+const connection = bunSqlite({
+  url: "file:./data.db"
+});
+```
+
+Uses Bun's native SQLite implementation (fastest option).
+
+Source: `app/src/adapter/bun/connection/BunSqliteConnection.ts:16`
+
+#### Cloudflare D1
+
+```typescript
+import { d1 } from "bknd/adapter/cloudflare";
+
+const connection = d1({
+  database: env.DB,  // D1 binding
+  session: true       // Enable session support
+});
+```
+
+Optimized for Cloudflare's D1 database with edge execution.
+
+### Connection Interface
+
+All connections implement a consistent interface:
+
+```typescript
+abstract class Connection<Client = unknown> {
+  abstract name: string;
+  kysely: Kysely<DB>;
+  
+  async executeQuery<O>(qb: O): Promise<QueryResult<O>>;
+  async ping(): Promise<boolean>;
+  supports(feature: keyof Features): boolean;
+  getIntrospector(): DatabaseIntrospector;
+}
+```
+
+This abstraction allows Bknd to work seamlessly across different databases while providing platform-specific optimizations.
+
+Source: `app/src/data/connection/Connection.ts:95`
+
+## Storage Adapters
+
+For media and file storage, Bknd provides storage adapters:
+
+### Local Storage (Node.js)
+
+```typescript
+import { StorageLocalAdapter } from "bknd/adapter/node/storage";
+
+const storage = new StorageLocalAdapter({
+  basePath: "./uploads"
+});
+```
+
+Stores files on the local filesystem.
+
+### R2 Storage (Cloudflare)
+
+```typescript
+import { StorageR2Adapter } from "bknd/adapter/cloudflare";
+
+const storage = new StorageR2Adapter({
+  bucket: env.BUCKET,
+  publicUrl: "https://cdn.example.com"
+});
+```
+
+Uses Cloudflare R2 for object storage.
+
+### S3 Storage (AWS)
+
+```typescript
+import { StorageS3Adapter } from "bknd/media/storage/adapters/s3";
+
+const storage = new StorageS3Adapter({
+  bucket: "my-bucket",
+  region: "us-east-1",
+  accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+  secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY
+});
+```
+
+Integrates with AWS S3 and S3-compatible services.
+
+### OPFS Storage (Browser)
+
+```typescript
+import { OpfsStorageAdapter } from "bknd/adapter/browser";
+
+const storage = new OpfsStorageAdapter();
+```
+
+Uses the Origin Private File System API for browser-based storage.
+
+Source: `app/src/adapter/browser/OpfsStorageAdapter.ts`
+
+## Adapter Configuration
+
+Adapters accept common configuration options:
+
+```typescript
+type BkndConfig = {
+  // Database connection
+  connection?: Connection | { url: string };
+  
+  // Initial module configuration
+  config?: PartialRec<ModuleConfigs>;
+  
+  // App options
+  options?: {
+    plugins?: AppPlugin[];
+    seed?: (ctx: BuildContext) => Promise<void>;
+    mode?: "db" | "code";
+    readonly?: boolean;
+    drivers?: {
+      email?: IEmailDriver;
+      cache?: ICacheDriver;
+    };
+  };
+  
+  // Lifecycle hooks
+  beforeBuild?: (app?: App) => Promise<void>;
+  onBuilt?: (app: App) => Promise<void>;
+  buildConfig?: BuildOptions;
+};
+```
+
+Source: `app/src/adapter/index.ts:16`
+
+### Runtime-Specific Configuration
+
+Each adapter can extend the base config:
+
+```typescript
+// Node.js specific
+type NodeBkndConfig = BkndConfig & {
+  port?: number;
+  hostname?: string;
+  listener?: ListenerCallback;
+};
+
+// Cloudflare specific
+type CloudflareBkndConfig = BkndConfig & {
+  bindings?: (env: Env) => {
+    kv?: KVNamespace;
+    db?: D1Database;
+  };
+  static?: "kv" | "assets";
+  keepAliveSeconds?: number;
+};
+```
+
+## Creating Custom Adapters
+
+You can create adapters for platforms not yet supported:
+
+```typescript
+import { createRuntimeApp, type RuntimeBkndConfig } from "bknd/adapter";
+import type { App } from "bknd";
+
+type MyPlatformConfig = RuntimeBkndConfig & {
+  customOption?: string;
+};
+
+export function serve(config: MyPlatformConfig = {}) {
+  let app: App | undefined;
+  
+  return async (request: Request, env: any, ctx: any) => {
+    // Create app on first request
+    if (!app) {
+      app = await createRuntimeApp({
+        ...config,
+        connection: createPlatformConnection(env),
+        serveStatic: createStaticHandler(env),
+      }, env);
+    }
+    
+    // Handle request
+    return app.fetch(request);
+  };
+}
+
+function createPlatformConnection(env: any) {
+  // Create platform-specific connection
+  return new MyPlatformConnection(env);
+}
+
+function createStaticHandler(env: any) {
+  // Create middleware for serving static files
+  return async (c, next) => {
+    // Handle static files
+    await next();
+  };
+}
+```
+
+### Adapter Helpers
+
+Bknd provides utilities for building adapters:
+
+```typescript
+import { 
+  createAdapterApp,
+  createFrameworkApp,
+  createRuntimeApp,
+  makeConfig
+} from "bknd/adapter";
+
+// For runtime adapters (Workers, Lambda, etc.)
+const app = await createRuntimeApp(config, env);
+
+// For framework adapters (Next.js, SvelteKit, etc.)
+const app = await createFrameworkApp(config, env);
+
+// For custom adapters
+const { app, config } = await createAdapterApp(rawConfig, env);
+```
+
+Source: `app/src/adapter/index.ts:60`
+
+## Platform Detection
+
+Bknd can auto-detect the runtime environment:
+
+```typescript
+import { sqlite } from "bknd/adapter/sqlite";
+
+// Automatically uses:
+// - Bun SQLite on Bun
+// - better-sqlite3 on Node
+// - sql.js on browser
+const connection = sqlite({ url: "file:./data.db" });
+```
+
+This enables write-once, run-anywhere code.
+
+## Performance Considerations
+
+### Cold Starts
+
+For serverless platforms, minimize cold start time:
+
+```typescript
+// Bad: Creates new app on every request
+export default async (request: Request) => {
+  const app = await createApp();  // Slow!
+  return app.fetch(request);
+};
+
+// Good: Reuses app instance
+let app: App | undefined;
+export default async (request: Request) => {
+  if (!app) {
+    app = await createApp();  // Only once
+  }
+  return app.fetch(request);
+};
+```
+
+### Connection Pooling
+
+Reuse database connections:
+
+```typescript
+// Connection persists across requests
+const connection = sqlite({ url: "file:./data.db" });
+
+export default serve({
+  connection  // Shared connection
+});
+```
+
+### Static Assets
+
+Serve static files efficiently:
+
+```typescript
+import { serveStatic } from "@hono/node-server/serve-static";
+
+serve({
+  serveStatic: serveStatic({ root: "./public" })
+});
+```
+
+## Best Practices
+
+### 1. Use Appropriate Adapter
+
+Choose the adapter that matches your deployment:
+
+- **Node.js**: Traditional servers, containers
+- **Cloudflare**: Edge computing, global distribution
+- **Bun**: Performance-critical applications
+- **AWS Lambda**: Event-driven, serverless
+
+### 2. Configure for Environment
+
+Use environment variables for configuration:
+
+```typescript
+serve({
+  port: parseInt(process.env.PORT ?? "3000"),
+  connection: { url: process.env.DATABASE_URL ?? "file:./data.db" },
+  options: {
+    mode: process.env.NODE_ENV === "production" ? "code" : "db"
+  }
+});
+```
+
+### 3. Handle Platform Limits
+
+Be aware of platform constraints:
+
+```typescript
+// Cloudflare Workers have execution time limits
+serve({
+  buildConfig: {
+    timeout: 30000  // 30 seconds max
+  }
+});
+```
+
+### 4. Test Across Platforms
+
+Verify your app works on target platforms:
+
+```bash
+# Test on Node
+node server.js
+
+# Test on Bun
+bun server.ts
+
+# Test on Cloudflare (via Wrangler)
+npx wrangler dev
+```
+
+### 5. Use Platform Features
+
+Leverage platform-specific optimizations:
+
+```typescript
+// Cloudflare: Use KV for caching
+serve({
+  options: {
+    drivers: {
+      cache: new CloudflareKVCache(env.KV)
+    }
+  }
+});
+```
+
+## Troubleshooting
+
+### Adapter Not Found
+
+If an adapter import fails:
+
+```typescript
+// Make sure you have the right package
+import { serve } from "bknd/adapter/node";  // ✓ Correct
+import { serve } from "bknd/node";          // ✗ Wrong
+```
+
+### Connection Issues
+
+If database connection fails:
+
+```typescript
+// Check connection configuration
+const connection = sqlite({ 
+  url: "file:./data.db",
+  debug: true  // Enable debug logging
+});
+
+// Test connection
+await connection.ping();
+```
+
+### Platform Compatibility
+
+Some features may not be available on all platforms:
+
+```typescript
+if (connection.supports('batching')) {
+  // Use batch operations
+} else {
+  // Fallback to sequential operations
+}
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Architecture" icon="sitemap" href="/concepts/architecture">
+    Understand the overall system design
+  </Card>
+  
+  <Card title="Web Standards" icon="globe" href="/concepts/web-standards">
+    Learn about Web Standards usage
+  </Card>
+  
+  <Card title="Deployment" icon="rocket" href="/deployment/standalone">
+    Deploy Bknd to production
+  </Card>
+  
+  <Card title="API Reference" icon="code" href="/api/app">
+    Explore the complete API
+  </Card>
+</CardGroup>

@@ -1,0 +1,447 @@
+---
+title: File Uploads
+description: Learn how to handle file uploads in Bknd
+---
+
+Bknd provides multiple ways to upload files, from simple standalone uploads to entity-attached media with validation and constraints.
+
+## Upload Endpoints
+
+When the media module is enabled, Bknd automatically creates RESTful endpoints for file management.
+
+### Simple File Upload
+
+Upload a file with a specific filename:
+
+```bash
+curl -X POST http://localhost:3000/api/media/upload/myfile.jpg \
+  -H "Content-Type: multipart/form-data" \
+  -F "file=@/path/to/image.jpg"
+```
+
+Or let Bknd generate a random filename:
+
+```bash
+curl -X POST http://localhost:3000/api/media/upload \
+  -H "Content-Type: multipart/form-data" \
+  -F "file=@/path/to/image.jpg"
+```
+
+**Response:**
+
+```json
+{
+  "name": "abc123def456.jpg",
+  "etag": "df20fcb574dba1446cf5ec997940492b",
+  "meta": {
+    "type": "image/jpeg",
+    "size": 245678,
+    "width": 1920,
+    "height": 1080
+  },
+  "state": {
+    "name": "abc123def456.jpg",
+    "path": "abc123def456.jpg"
+  }
+}
+```
+
+### Upload to Entity Field
+
+Attach a file directly to an entity field:
+
+```bash
+curl -X POST http://localhost:3000/api/media/entity/posts/123/cover_image \
+  -H "Content-Type: multipart/form-data" \
+  -F "file=@/path/to/cover.jpg"
+```
+
+This endpoint:
+
+1. Validates the entity and field exist
+2. Checks field constraints (max_items, mime_types)
+3. Uploads the file with a randomized filename
+4. Creates a media record linked to the entity field
+5. Optionally removes old files if max_items is reached
+
+**Query Parameters:**
+
+- `overwrite=true` - Replace existing files when max_items is reached
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "result": {
+    "id": 456,
+    "path": "xyz789abc123.jpg",
+    "mime_type": "image/jpeg",
+    "size": 245678,
+    "reference": "posts.cover_image",
+    "entity_id": "123",
+    "metadata": {
+      "width": 1920,
+      "height": 1080
+    }
+  },
+  "name": "xyz789abc123.jpg",
+  "etag": "...",
+  "meta": { ... }
+}
+```
+
+## Client-Side Upload
+
+### JavaScript/TypeScript
+
+```typescript
+async function uploadFile(file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const response = await fetch("http://localhost:3000/api/media/upload", {
+    method: "POST",
+    body: formData,
+  });
+
+  const data = await response.json();
+  console.log("Uploaded:", data);
+  return data;
+}
+```
+
+### React Example
+
+```tsx
+import { useState } from "react";
+
+function FileUploader() {
+  const [uploading, setUploading] = useState(false);
+
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploading(true);
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const response = await fetch("/api/media/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await response.json();
+      console.log("Upload successful:", data);
+    } catch (error) {
+      console.error("Upload failed:", error);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div>
+      <input
+        type="file"
+        onChange={handleUpload}
+        disabled={uploading}
+      />
+      {uploading && <p>Uploading...</p>}
+    </div>
+  );
+}
+```
+
+## Entity Media Fields
+
+Define media fields on your entities to attach files with validation:
+
+```typescript
+import { entity, text, media } from "bknd";
+
+const posts = entity("posts", {
+  title: text().required(),
+  
+  // Single image upload
+  cover_image: media({
+    max_items: 1,
+    mime_types: ["image/jpeg", "image/png", "image/webp"]
+  }),
+  
+  // Multiple images (gallery)
+  gallery: media({
+    min_items: 1,
+    max_items: 10,
+    mime_types: ["image/*"]
+  }),
+  
+  // Any file type
+  attachments: media({
+    max_items: 5
+  })
+});
+```
+
+### Media Field Options
+
+<ParamField path="max_items" type="number">
+  Maximum number of files allowed. When set to `1`, the field returns a single object instead of an array.
+</ParamField>
+
+<ParamField path="min_items" type="number">
+  Minimum number of files required.
+</ParamField>
+
+<ParamField path="mime_types" type="string[]">
+  Allowed MIME types. Supports wildcards (e.g., `image/*`, `video/*`).
+</ParamField>
+
+<ParamField path="entity" type="string">
+  Custom entity name for media storage (defaults to `"media"`).
+</ParamField>
+
+## File Processing
+
+The upload process automatically handles:
+
+### Filename Randomization
+
+Files are given random names to prevent collisions. From `utils/index.ts:11-29`:
+
+```typescript
+export function getRandomizedFilename(file: File | string, length = 16): string {
+  const filename = typeof file === "string" ? file : file.name;
+
+  let ext = getExtensionFromName(filename);
+  if (!ext && isFile(file) && file.type) {
+    const _ext = extension(file.type);
+    if (_ext.length > 0) ext = _ext;
+  }
+
+  return [randomString(length), ext].filter(Boolean).join(".");
+}
+```
+
+### Metadata Extraction
+
+Bknd automatically extracts:
+
+- **File size** - In bytes
+- **MIME type** - From file headers or extension
+- **Image dimensions** - Width and height for image files
+- **ETag** - For caching and validation
+
+From `Storage.ts:62-133`:
+
+```typescript
+async uploadFile(
+  file: FileBody,
+  name: string,
+  noEmit?: boolean,
+): Promise<FileUploadedEventData> {
+  const result = await this.#adapter.putObject(name, file);
+  
+  let info: FileUploadPayload = {
+    name,
+    meta: isFile(file)
+      ? {
+          size: file.size,
+          type: file.type,
+        }
+      : {
+          size: 0,
+          type: "application/octet-stream",
+        },
+    etag: typeof result === "string" ? result : "",
+  };
+
+  // Try to get better meta info
+  if (
+    !info.meta.type ||
+    ["application/octet-stream", "application/json"].includes(info.meta.type) ||
+    !info.meta.size
+  ) {
+    const meta = await this.#adapter.getObjectMeta(name);
+    if (!meta) {
+      throw new Error("Failed to get object meta");
+    }
+    info.meta = meta;
+  }
+
+  // Try to get width/height for images
+  if (info.meta.type.startsWith("image") && (!info.meta.width || !info.meta.height)) {
+    try {
+      const dim = await detectImageDimensions(file as File);
+      info.meta = {
+        ...info.meta,
+        ...dim,
+      };
+    } catch (e) {
+      $console.warn("Failed to get image dimensions", e, file);
+    }
+  }
+
+  const eventData = {
+    file,
+    ...info,
+    state: {
+      name: info.name,
+      path: info.name,
+    },
+  };
+  
+  if (!noEmit) {
+    const result = await this.emgr.emit(new StorageEvents.FileUploadedEvent(eventData));
+    if (result.returned) {
+      return result.params;
+    }
+  }
+
+  return eventData;
+}
+```
+
+## File Size Limits
+
+Control maximum file size globally or per-request:
+
+### Global Limit
+
+```typescript
+const app = new App({
+  media: {
+    enabled: true,
+    storage: {
+      body_max_size: 10485760 // 10MB in bytes
+    },
+    adapter: { ... }
+  }
+});
+```
+
+### Validation
+
+From `MediaController.ts:160-165`:
+
+```typescript
+if (body.size > maxSize) {
+  return c.json(
+    { error: `Max size (${maxSize} bytes) exceeded` },
+    HttpStatus.PAYLOAD_TOO_LARGE,
+  );
+}
+```
+
+## Upload Events
+
+Listen to file upload events for custom processing:
+
+```typescript
+import { Storage } from "bknd/media";
+
+app.media.storage.emgr.onEvent(
+  Storage.Events.FileUploadedEvent,
+  async (event) => {
+    const { name, meta } = event.params;
+    
+    console.log(`File uploaded: ${name}`);
+    console.log(`Size: ${meta.size} bytes`);
+    console.log(`Type: ${meta.type}`);
+    
+    // Custom processing (e.g., generate thumbnails, scan for viruses)
+    if (meta.type.startsWith("image/")) {
+      // Process image...
+    }
+  },
+  { mode: "async" }
+);
+```
+
+### Available Events
+
+- `FileUploadedEvent` - Triggered after successful upload
+- `FileDeletedEvent` - Triggered after file deletion
+- `FileAccessEvent` - Triggered when a file is accessed
+
+## Automatic Cleanup
+
+When an entity with media fields is deleted, Bknd automatically:
+
+1. Finds all associated media records
+2. Deletes files from storage
+3. Removes media entity records
+
+From `AppMedia.ts:147-169`:
+
+```typescript
+emgr.onEvent(
+  DatabaseEvents.MutatorDeleteAfter,
+  async (e) => {
+    const { entity, data } = e.params;
+    const fields = entity.fields.filter((f) => f.type === "media");
+    if (fields.length > 0) {
+      const references = fields.map((f) => `${entity.name}.${f.name}`);
+      const { data: deleted } = await em.mutator(media_entity).deleteWhere({
+        reference: { $in: references },
+        entity_id: String(data.id),
+      });
+      for (const file of deleted) {
+        await this.storage.deleteFile(file.path);
+      }
+    }
+  },
+  { mode: "async", id: "delete-data-media-after" },
+);
+```
+
+## Retrieving Files
+
+Access uploaded files through the media API:
+
+```bash
+curl http://localhost:3000/api/media/file/abc123def456.jpg
+```
+
+Files are served with:
+
+- Proper `Content-Type` headers
+- Caching headers (`Cache-Control: public, max-age=31536000, immutable`)
+- ETag support for conditional requests
+- Range request support (for video streaming)
+
+## Best Practices
+
+<Steps>
+  <Step title="Validate file types">
+    Always specify `mime_types` on media fields to prevent unwanted file types.
+  </Step>
+  
+  <Step title="Set size limits">
+    Configure `body_max_size` to prevent abuse and control storage costs.
+  </Step>
+  
+  <Step title="Use random filenames">
+    Let Bknd generate random filenames to prevent path traversal attacks.
+  </Step>
+  
+  <Step title="Implement virus scanning">
+    Use upload events to scan files for viruses before making them available.
+  </Step>
+  
+  <Step title="Generate thumbnails">
+    For images, generate thumbnails asynchronously using upload events.
+  </Step>
+</Steps>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Storage Adapters" icon="database" href="/media/storage-adapters">
+    Configure S3, Cloudinary, or other storage backends
+  </Card>
+  <Card title="Media Overview" icon="image" href="/media/overview">
+    Back to media overview
+  </Card>
+</CardGroup>

@@ -90,7 +90,7 @@ For more control, configure your backend in code:
 
 ```typescript index.ts
 import { createApp } from "bknd";
-import { entity, text, number } from "bknd";
+import { entity, text, number, boolean } from "bknd";
 
 const app = await createApp({
   modules: {
@@ -98,7 +98,7 @@ const app = await createApp({
       entities: {
         todos: entity({
           fields: {
-            title: text().notNull(),
+            title: text().required(),
             completed: boolean().default(false),
             priority: number().default(1)
           }

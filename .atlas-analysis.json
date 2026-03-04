@@ -1,0 +1,192 @@
+{
+  "projectType": "framework",
+  "projectName": "Bknd",
+  "projectDescription": "Lightweight Firebase/Supabase alternative built to run anywhere — incl. Next.js, React Router, Astro, Cloudflare, Bun, Node, AWS Lambda & more.",
+  "theme": "palm",
+  "primaryColor": "#1bc8b8",
+  "lightColor": "#0c6454",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/architecture",
+              "concepts/modules",
+              "concepts/adapters",
+              "concepts/web-standards"
+            ]
+          },
+          {
+            "group": "Data",
+            "pages": [
+              "data/overview",
+              "data/entities",
+              "data/queries",
+              "data/relations",
+              "data/migrations",
+              "data/databases"
+            ]
+          },
+          {
+            "group": "Authentication",
+            "pages": [
+              "auth/overview",
+              "auth/strategies",
+              "auth/permissions",
+              "auth/user-management"
+            ]
+          },
+          {
+            "group": "Media",
+            "pages": [
+              "media/overview",
+              "media/storage-adapters",
+              "media/file-uploads"
+            ]
+          },
+          {
+            "group": "Workflows",
+            "pages": [
+              "flows/overview",
+              "flows/tasks",
+              "flows/automation"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/standalone",
+              "deployment/cloudflare",
+              "deployment/vercel",
+              "deployment/aws",
+              "deployment/docker"
+            ]
+          },
+          {
+            "group": "Frameworks",
+            "pages": [
+              "frameworks/nextjs",
+              "frameworks/react-router",
+              "frameworks/astro",
+              "frameworks/sveltekit",
+              "frameworks/vite"
+            ]
+          },
+          {
+            "group": "Admin UI",
+            "pages": [
+              "ui/overview",
+              "ui/components",
+              "ui/integration"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core API",
+            "pages": [
+              "api/app",
+              "api/config",
+              "api/events"
+            ]
+          },
+          {
+            "group": "Data API",
+            "pages": [
+              "api/data/repository",
+              "api/data/entity-manager",
+              "api/data/schema-manager",
+              "api/data/connections"
+            ]
+          },
+          {
+            "group": "Auth API",
+            "pages": [
+              "api/auth/authenticator",
+              "api/auth/strategies",
+              "api/auth/permissions"
+            ]
+          },
+          {
+            "group": "Media API",
+            "pages": [
+              "api/media/storage",
+              "api/media/adapters"
+            ]
+          },
+          {
+            "group": "Client SDK",
+            "pages": [
+              "api/client/overview",
+              "api/client/data-client",
+              "api/client/react-hooks"
+            ]
+          },
+          {
+            "group": "React Elements",
+            "pages": [
+              "api/elements/auth-components",
+              "api/elements/media-components"
+            ]
+          },
+          {
+            "group": "CLI",
+            "pages": [
+              "api/cli/commands",
+              "api/cli/run",
+              "api/cli/create",
+              "api/cli/schema"
+            ]
+          },
+          {
+            "group": "REST API",
+            "pages": [
+              "api/rest/overview",
+              "api/rest/endpoints"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Multi-runtime support (Node.js, Bun, Deno, Cloudflare Workers, Browser)",
+    "Database management with SQLite and Postgres",
+    "Built-in authentication with multiple strategies",
+    "Media storage with S3, Cloudflare R2, Cloudinary support",
+    "Visual admin UI for backend management",
+    "TypeScript SDK with React hooks",
+    "Workflow automation system",
+    "MCP server integration",
+    "Framework adapters (Next.js, React Router, Astro, SvelteKit)",
+    "REST API with OpenAPI support"
+  ],
+  "publicApiSurface": [
+    "App / createApp()",
+    "Api (REST endpoints)",
+    "bknd/client - TypeScript SDK",
+    "bknd/ui - Admin UI components",
+    "bknd/elements - React authentication and media components",
+    "bknd/adapter/* - Runtime and framework adapters",
+    "CLI commands: run, create, schema, config, mcp, sync",
+    "Data API: entity(), relation(), Repository",
+    "Auth API: AuthStrategy, Permission",
+    "Media API: Storage, StorageAdapter",
+    "Event system: Event, EventManager"
+  ]
+}
